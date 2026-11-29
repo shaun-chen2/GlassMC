@@ -1,0 +1,540 @@
+import AppKit
+
+private final class FlippedView: NSView {
+    override var isFlipped: Bool { true }
+}
+
+private func label(_ text: String, size: CGFloat, weight: NSFont.Weight = .regular, color: NSColor, mono: Bool = false) -> NSTextField {
+    let l = NSTextField(labelWithString: text)
+    l.font = mono ? NSFont.monospacedSystemFont(ofSize: size, weight: weight) : NSFont.systemFont(ofSize: size, weight: weight)
+    l.textColor = color
+    l.lineBreakMode = .byTruncatingTail
+    return l
+}
+
+final class MainWindowController: NSWindowController, NSWindowDelegate {
+    private let store = AppKitStore()
+    private var navButtons: [NSButton] = []
+    private var pageDoc = FlippedView()
+    private var pageScroll: NSScrollView!
+    private var titleLabel: NSTextField!
+    private var statusLabel: NSTextField!
+    private var accountName: NSTextField!
+    private var accountType: NSTextField!
+    private var refreshButton: NSButton!
+
+    convenience init() {
+        let window = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 1180, height: 780),
+            styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
+            backing: .buffered,
+            defer: false
+        )
+        window.title = "GlassMC"
+        window.titleVisibility = .hidden
+        window.titlebarAppearsTransparent = true
+        window.isMovableByWindowBackground = true
+        window.minSize = NSSize(width: 960, height: 640)
+        self.init(window: window)
+        window.delegate = self
+        build()
+        window.center()
+        window.makeKeyAndOrderFront(nil)
+        NSApp.activate(ignoringOtherApps: true)
+    }
+
+    private func build() {
+        guard let window = window, let root = window.contentView else { return }
+        root.wantsLayer = true
+        root.layer?.backgroundColor = store.shellColor.cgColor
+
+        let sidebar = NSView()
+        sidebar.translatesAutoresizingMaskIntoConstraints = false
+        sidebar.wantsLayer = true
+        sidebar.layer?.backgroundColor = store.sidebarColor.withAlphaComponent(0.72).cgColor
+        root.addSubview(sidebar)
+
+        let content = NSView()
+        content.translatesAutoresizingMaskIntoConstraints = false
+        root.addSubview(content)
+
+        NSLayoutConstraint.activate([
+            sidebar.leadingAnchor.constraint(equalTo: root.leadingAnchor),
+            sidebar.topAnchor.constraint(equalTo: root.topAnchor),
+            sidebar.bottomAnchor.constraint(equalTo: root.bottomAnchor),
+            sidebar.widthAnchor.constraint(equalToConstant: 208),
+            content.leadingAnchor.constraint(equalTo: sidebar.trailingAnchor),
+            content.trailingAnchor.constraint(equalTo: root.trailingAnchor),
+            content.topAnchor.constraint(equalTo: root.topAnchor),
+            content.bottomAnchor.constraint(equalTo: root.bottomAnchor),
+        ])
+
+        buildSidebar(sidebar)
+
+        titleLabel = label("首页", size: 21, weight: .semibold, color: store.textColor)
+        statusLabel = label(store.status, size: 11, color: store.dimColor)
+        titleLabel.translatesAutoresizingMaskIntoConstraints = false
+        statusLabel.translatesAutoresizingMaskIntoConstraints = false
+        content.addSubview(titleLabel)
+        content.addSubview(statusLabel)
+
+        refreshButton = NSButton(title: "刷新", target: self, action: #selector(refresh))
+        refreshButton.isBordered = false
+        refreshButton.contentTintColor = store.dimColor
+        refreshButton.font = .systemFont(ofSize: 12)
+        refreshButton.translatesAutoresizingMaskIntoConstraints = false
+        content.addSubview(refreshButton)
+
+        NSLayoutConstraint.activate([
+            titleLabel.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 22),
+            titleLabel.topAnchor.constraint(equalTo: content.topAnchor, constant: 18),
+            statusLabel.leadingAnchor.constraint(equalTo: titleLabel.leadingAnchor),
+            statusLabel.topAnchor.constraint(equalTo: titleLabel.bottomAnchor, constant: 2),
+            refreshButton.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -22),
+            refreshButton.centerYAnchor.constraint(equalTo: titleLabel.centerYAnchor),
+        ])
+
+        pageScroll = NSScrollView()
+        pageScroll.translatesAutoresizingMaskIntoConstraints = false
+        pageScroll.hasVerticalScroller = true
+        pageScroll.drawsBackground = false
+        pageScroll.borderType = .noBorder
+        content.addSubview(pageScroll)
+        NSLayoutConstraint.activate([
+            pageScroll.leadingAnchor.constraint(equalTo: content.leadingAnchor),
+            pageScroll.trailingAnchor.constraint(equalTo: content.trailingAnchor),
+            pageScroll.topAnchor.constraint(equalTo: statusLabel.bottomAnchor, constant: 14),
+            pageScroll.bottomAnchor.constraint(equalTo: content.bottomAnchor, constant: -16),
+        ])
+
+        store.onChange = { [weak self] in self?.reload() }
+        store.start()
+        reload()
+    }
+
+    private func buildSidebar(_ sidebar: NSView) {
+        let brand = NSStackView()
+        brand.orientation = .horizontal
+        brand.spacing = 9
+        brand.alignment = .centerY
+        brand.translatesAutoresizingMaskIntoConstraints = false
+        let mark = NSView()
+        mark.wantsLayer = true
+        mark.layer?.cornerRadius = 9
+        mark.layer?.backgroundColor = store.accent.cgColor
+        mark.translatesAutoresizingMaskIntoConstraints = false
+        mark.widthAnchor.constraint(equalToConstant: 28).isActive = true
+        mark.heightAnchor.constraint(equalToConstant: 28).isActive = true
+        let icon = NSImageView(image: NSImage(systemSymbolName: "cube.transparent", accessibilityDescription: nil)!)
+        icon.contentTintColor = .white
+        icon.translatesAutoresizingMaskIntoConstraints = false
+        mark.addSubview(icon)
+        NSLayoutConstraint.activate([
+            icon.centerXAnchor.constraint(equalTo: mark.centerXAnchor),
+            icon.centerYAnchor.constraint(equalTo: mark.centerYAnchor),
+            icon.widthAnchor.constraint(equalToConstant: 14),
+            icon.heightAnchor.constraint(equalToConstant: 14),
+        ])
+        let titleBox = NSStackView(views: [label("GlassMC", size: 14, weight: .semibold, color: store.textColor),
+                                           label("Native · AppKit", size: 9.5, color: store.dimColor, mono: true)])
+        titleBox.orientation = .vertical
+        titleBox.alignment = .leading
+        titleBox.spacing = 1
+        brand.addArrangedSubview(mark)
+        brand.addArrangedSubview(titleBox)
+        sidebar.addSubview(brand)
+        NSLayoutConstraint.activate([
+            brand.leadingAnchor.constraint(equalTo: sidebar.leadingAnchor, constant: 12),
+            brand.topAnchor.constraint(equalTo: sidebar.topAnchor, constant: 12),
+        ])
+
+        let navStack = NSStackView()
+        navStack.orientation = .vertical
+        navStack.alignment = .leading
+        navStack.spacing = 2
+        navStack.translatesAutoresizingMaskIntoConstraints = false
+        sidebar.addSubview(navStack)
+        NSLayoutConstraint.activate([
+            navStack.leadingAnchor.constraint(equalTo: sidebar.leadingAnchor, constant: 8),
+            navStack.trailingAnchor.constraint(equalTo: sidebar.trailingAnchor, constant: -8),
+            navStack.topAnchor.constraint(equalTo: brand.bottomAnchor, constant: 22),
+        ])
+
+        let items: [(String, String)] = [("首页", "house"), ("版本", "cube.box"), ("账号", "person.crop.circle"), ("设置", "gearshape"), ("外观", "paintpalette")]
+        for (i, item) in items.enumerated() {
+            let b = NSButton(title: item.0, target: self, action: #selector(navClicked(_:)))
+            b.tag = i
+            b.isBordered = false
+            b.alignment = .left
+            b.image = NSImage(systemSymbolName: item.1, accessibilityDescription: nil)
+            b.imagePosition = .imageLeading
+            b.font = .systemFont(ofSize: 12.5)
+            b.contentTintColor = store.dimColor
+            b.wantsLayer = true
+            b.layer?.cornerRadius = 8
+            b.translatesAutoresizingMaskIntoConstraints = false
+            b.heightAnchor.constraint(equalToConstant: 34).isActive = true
+            b.widthAnchor.constraint(equalToConstant: 192).isActive = true
+            navButtons.append(b)
+            navStack.addArrangedSubview(b)
+        }
+
+        let account = NSView()
+        account.wantsLayer = true
+        account.layer?.cornerRadius = 9
+        account.layer?.backgroundColor = store.cardColor.cgColor
+        account.layer?.borderColor = store.borderColor.cgColor
+        account.layer?.borderWidth = 1
+        account.translatesAutoresizingMaskIntoConstraints = false
+        sidebar.addSubview(account)
+        NSLayoutConstraint.activate([
+            account.leadingAnchor.constraint(equalTo: sidebar.leadingAnchor, constant: 12),
+            account.trailingAnchor.constraint(equalTo: sidebar.trailingAnchor, constant: -12),
+            account.bottomAnchor.constraint(equalTo: sidebar.bottomAnchor, constant: -12),
+            account.heightAnchor.constraint(equalToConstant: 46),
+        ])
+        accountName = label("—", size: 12, weight: .medium, color: store.textColor)
+        accountType = label("—", size: 9.5, color: store.dimColor)
+        accountName.translatesAutoresizingMaskIntoConstraints = false
+        accountType.translatesAutoresizingMaskIntoConstraints = false
+        account.addSubview(accountName)
+        account.addSubview(accountType)
+        NSLayoutConstraint.activate([
+            accountName.leadingAnchor.constraint(equalTo: account.leadingAnchor, constant: 34),
+            accountName.topAnchor.constraint(equalTo: account.topAnchor, constant: 8),
+            accountType.leadingAnchor.constraint(equalTo: accountName.leadingAnchor),
+            accountType.topAnchor.constraint(equalTo: accountName.bottomAnchor, constant: 1),
+        ])
+        let avatar = NSView()
+        avatar.wantsLayer = true
+        avatar.layer?.cornerRadius = 15
+        avatar.layer?.backgroundColor = store.accent.withAlphaComponent(0.25).cgColor
+        avatar.translatesAutoresizingMaskIntoConstraints = false
+        account.addSubview(avatar)
+        NSLayoutConstraint.activate([
+            avatar.leadingAnchor.constraint(equalTo: account.leadingAnchor, constant: 8),
+            avatar.centerYAnchor.constraint(equalTo: account.centerYAnchor),
+            avatar.widthAnchor.constraint(equalToConstant: 30),
+            avatar.heightAnchor.constraint(equalToConstant: 30),
+        ])
+    }
+
+    @objc private func navClicked(_ sender: NSButton) {
+        store.page = sender.tag
+        reload()
+    }
+
+    @objc private func refresh() {
+        if store.running { store.killGame() } else { store.start() }
+    }
+
+    private func reload() {
+        guard let window = window else { return }
+        window.backgroundColor = store.shellColor
+        window.contentView?.layer?.backgroundColor = store.shellColor.cgColor
+        titleLabel.stringValue = ["首页", "版本", "账号", "设置", "外观"][store.page]
+        titleLabel.textColor = store.textColor
+        statusLabel.stringValue = store.status
+        statusLabel.textColor = store.dimColor
+        refreshButton.title = store.running ? "结束游戏" : "刷新"
+        refreshButton.contentTintColor = store.running ? .systemRed : store.dimColor
+        navButtons.enumerated().forEach { i, b in
+            let active = i == store.page
+            b.layer?.backgroundColor = active ? store.accent.withAlphaComponent(0.16).cgColor : NSColor.clear.cgColor
+            b.contentTintColor = active ? store.textColor : store.dimColor
+            b.font = .systemFont(ofSize: 12.5, weight: active ? .semibold : .regular)
+        }
+        accountName.stringValue = store.boot?.activeAccount?.username ?? "—"
+        accountType.stringValue = store.boot?.activeAccount.map { $0.type == "offline" ? "离线账号" : $0.type } ?? "—"
+
+        pageDoc.removeFromSuperview()
+        pageDoc = FlippedView()
+        pageDoc.translatesAutoresizingMaskIntoConstraints = false
+        let page = buildPage()
+        page.translatesAutoresizingMaskIntoConstraints = false
+        pageDoc.addSubview(page)
+        NSLayoutConstraint.activate([
+            page.leadingAnchor.constraint(equalTo: pageDoc.leadingAnchor, constant: 22),
+            page.trailingAnchor.constraint(equalTo: pageDoc.trailingAnchor, constant: -22),
+            page.topAnchor.constraint(equalTo: pageDoc.topAnchor, constant: 0),
+            page.bottomAnchor.constraint(equalTo: pageDoc.bottomAnchor, constant: -22),
+        ])
+        pageScroll.documentView = pageDoc
+        pageDoc.widthAnchor.constraint(equalTo: pageScroll.contentView.widthAnchor).isActive = true
+    }
+
+    private func card(_ content: NSView) -> NSView {
+        let v = NSView()
+        v.wantsLayer = true
+        v.layer?.cornerRadius = 14
+        v.layer?.backgroundColor = store.cardColor.cgColor
+        v.layer?.borderColor = store.borderColor.cgColor
+        v.layer?.borderWidth = 1
+        content.translatesAutoresizingMaskIntoConstraints = false
+        v.addSubview(content)
+        NSLayoutConstraint.activate([
+            content.leadingAnchor.constraint(equalTo: v.leadingAnchor, constant: 16),
+            content.trailingAnchor.constraint(equalTo: v.trailingAnchor, constant: -16),
+            content.topAnchor.constraint(equalTo: v.topAnchor, constant: 14),
+            content.bottomAnchor.constraint(equalTo: v.bottomAnchor, constant: -14),
+        ])
+        return v
+    }
+
+    private func addFull(_ view: NSView, to stack: NSStackView) {
+        stack.addArrangedSubview(view)
+        view.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
+    }
+
+    private func buildPage() -> NSView {
+        switch store.page {
+        case 0: return homePage()
+        case 1: return versionsPage()
+        case 2: return accountsPage()
+        case 3: return settingsPage()
+        default: return themePage()
+        }
+    }
+
+    private func homePage() -> NSView {
+        let stack = NSStackView()
+        stack.orientation = .vertical
+        stack.alignment = .leading
+        stack.spacing = 14
+
+        let heroStack = NSStackView()
+        heroStack.orientation = .vertical
+        heroStack.alignment = .leading
+        heroStack.spacing = 6
+        heroStack.addArrangedSubview(label("READY TO LAUNCH", size: 10, weight: .medium, color: store.accent.withAlphaComponent(0.85), mono: true))
+        heroStack.addArrangedSubview(label(store.selectedVersion.isEmpty ? "选一个版本开始" : store.selectedVersion, size: 28, weight: .bold, color: store.textColor))
+        if let v = store.boot?.installed.first(where: { $0.id == store.selectedVersion }) {
+            heroStack.addArrangedSubview(label("\(LoaderName.display(v.loader)) · \(v.mods) 个模组 · \(v.missingLibs == 0 ? "依赖完整" : "缺 \(v.missingLibs) 个库")", size: 11.5, color: store.dimColor))
+        }
+        let launch = NSButton(title: store.busy ? "处理中…" : "启动游戏", target: self, action: #selector(launchGame))
+        launch.bezelStyle = .rounded
+        launch.contentTintColor = store.accent
+        launch.isEnabled = !store.busy && !store.selectedVersion.isEmpty
+        heroStack.addArrangedSubview(launch)
+        addFull(card(heroStack), to: stack)
+
+        let stats = NSStackView()
+        stats.orientation = .horizontal
+        stats.spacing = 12
+        stats.distribution = .fillEqually
+        let mods = store.boot?.installed.reduce(0) { $0 + $1.mods } ?? 0
+        for (v, l) in [("\(store.boot?.installed.count ?? 0)", "已装版本"), ("\(mods)", "模组总数"), ("\(store.boot?.java.count ?? 0)", "可用 Java"), ("\(Int(store.memoryGB)) GB", "分配内存")] {
+            stats.addArrangedSubview(stat(v, l))
+        }
+        addFull(stats, to: stack)
+
+        let logStack = NSStackView()
+        logStack.orientation = .vertical
+        logStack.alignment = .leading
+        logStack.spacing = 7
+        let logHead = NSStackView(views: [label("启动日志", size: 12.5, weight: .semibold, color: store.textColor), label("game-latest.log", size: 9.5, color: store.dimColor, mono: true)])
+        logHead.orientation = .horizontal
+        logHead.spacing = 10
+        logStack.addArrangedSubview(logHead)
+        let text = NSTextView()
+        text.isEditable = false
+        text.drawsBackground = false
+        text.textColor = store.textColor.withAlphaComponent(0.82)
+        text.font = .monospacedSystemFont(ofSize: 10.5, weight: .regular)
+        text.string = store.logText.isEmpty ? "还没有启动日志。" : store.logText
+        let scroll = NSScrollView()
+        scroll.hasVerticalScroller = true
+        scroll.drawsBackground = false
+        scroll.documentView = text
+        scroll.translatesAutoresizingMaskIntoConstraints = false
+        scroll.heightAnchor.constraint(equalToConstant: 170).isActive = true
+        scroll.widthAnchor.constraint(greaterThanOrEqualToConstant: 400).isActive = true
+        logStack.addArrangedSubview(scroll)
+        addFull(card(logStack), to: stack)
+        return stack
+    }
+
+    private func stat(_ value: String, _ name: String) -> NSView {
+        let s = NSStackView()
+        s.orientation = .vertical
+        s.alignment = .leading
+        s.spacing = 4
+        s.addArrangedSubview(label(value, size: 23, weight: .semibold, color: store.textColor))
+        s.addArrangedSubview(label(name, size: 11.5, color: store.dimColor))
+        let box = NSView()
+        box.wantsLayer = true
+        box.layer?.cornerRadius = 12
+        box.layer?.backgroundColor = store.cardColor.cgColor
+        box.layer?.borderColor = store.borderColor.cgColor
+        box.layer?.borderWidth = 1
+        s.translatesAutoresizingMaskIntoConstraints = false
+        box.addSubview(s)
+        NSLayoutConstraint.activate([
+            s.leadingAnchor.constraint(equalTo: box.leadingAnchor, constant: 14),
+            s.trailingAnchor.constraint(lessThanOrEqualTo: box.trailingAnchor, constant: -14),
+            s.topAnchor.constraint(equalTo: box.topAnchor, constant: 12),
+            s.bottomAnchor.constraint(equalTo: box.bottomAnchor, constant: -12),
+            box.heightAnchor.constraint(equalToConstant: 74),
+        ])
+        return box
+    }
+
+    private func versionsPage() -> NSView {
+        let stack = NSStackView()
+        stack.orientation = .vertical
+        stack.alignment = .leading
+        stack.spacing = 8
+        guard let versions = store.boot?.installed, !versions.isEmpty else {
+            stack.addArrangedSubview(card(label("还没有安装任何版本。", size: 12, color: store.dimColor)))
+            return stack
+        }
+        for v in versions {
+            let row = NSStackView()
+            row.orientation = .horizontal
+            row.alignment = .centerY
+            row.spacing = 10
+            let nameBox = NSStackView(views: [label(v.id, size: 13, weight: .medium, color: store.textColor),
+                                              label("\(LoaderName.display(v.loader)) · \(v.mods) 模组 · \(v.isolated ? "隔离实例" : "共享目录")", size: 10.5, color: store.dimColor)])
+            nameBox.orientation = .vertical
+            nameBox.alignment = .leading
+            nameBox.spacing = 2
+            row.addArrangedSubview(nameBox)
+            row.addArrangedSubview(NSView())
+            if !v.jarOk { row.addArrangedSubview(label("缺主 jar", size: 10, color: .systemRed)) }
+            if v.missingLibs > 0 { row.addArrangedSubview(label("缺 \(v.missingLibs) 库", size: 10, color: .systemOrange)) }
+            let choose = NSButton(title: v.id == store.selectedVersion ? "已选择" : "选择", target: self, action: #selector(chooseVersion(_:)))
+            choose.tag = versions.firstIndex(where: { $0.id == v.id }) ?? 0
+            choose.bezelStyle = .rounded
+            row.addArrangedSubview(choose)
+            addFull(card(row), to: stack)
+        }
+        return stack
+    }
+
+    private func accountsPage() -> NSView {
+        let stack = NSStackView()
+        stack.orientation = .vertical
+        stack.alignment = .leading
+        stack.spacing = 10
+        let addRow = NSStackView()
+        addRow.orientation = .horizontal
+        addRow.spacing = 8
+        let field = NSTextField(string: store.offlineName)
+        field.placeholderString = "玩家名"
+        field.translatesAutoresizingMaskIntoConstraints = false
+        field.widthAnchor.constraint(equalToConstant: 200).isActive = true
+        field.target = self
+        field.action = #selector(offlineNameChanged(_:))
+        addRow.addArrangedSubview(field)
+        let add = NSButton(title: "添加离线账号", target: self, action: #selector(addOffline))
+        add.bezelStyle = .rounded
+        addRow.addArrangedSubview(add)
+        addFull(card(addRow), to: stack)
+
+        for account in store.boot?.accounts ?? [] {
+            let row = NSStackView()
+            row.orientation = .horizontal
+            row.alignment = .centerY
+            row.spacing = 10
+            row.addArrangedSubview(label(account.username, size: 13, weight: .medium, color: store.textColor))
+            row.addArrangedSubview(label(account.type == "offline" ? "离线" : account.type, size: 10.5, color: store.dimColor))
+            row.addArrangedSubview(NSView())
+            if store.boot?.activeAccount?.id == account.id {
+                row.addArrangedSubview(label("当前", size: 10, weight: .medium, color: store.accent))
+            } else {
+                let b = NSButton(title: "切换", target: self, action: #selector(switchAccount(_:)))
+                b.bezelStyle = .rounded
+                b.identifier = NSUserInterfaceItemIdentifier(account.id)
+                row.addArrangedSubview(b)
+            }
+            addFull(card(row), to: stack)
+        }
+        return stack
+    }
+
+    private func settingsPage() -> NSView {
+        let stack = NSStackView()
+        stack.orientation = .vertical
+        stack.alignment = .leading
+        stack.spacing = 14
+        let info = NSStackView()
+        info.orientation = .vertical
+        info.alignment = .leading
+        info.spacing = 5
+        info.addArrangedSubview(label("运行环境", size: 12.5, weight: .semibold, color: store.textColor))
+        info.addArrangedSubview(label("平台：\(store.boot?.platform ?? "—") · \(store.boot?.arch ?? "")", size: 11.5, color: store.dimColor))
+        info.addArrangedSubview(label("数据目录：\(store.boot?.dataRoot ?? "—")", size: 10.5, color: store.dimColor, mono: true))
+        info.addArrangedSubview(label("游戏目录：\(store.boot?.gameDir ?? "—")", size: 10.5, color: store.dimColor, mono: true))
+        addFull(card(info), to: stack)
+
+        let mem = NSStackView()
+        mem.orientation = .vertical
+        mem.alignment = .leading
+        mem.spacing = 6
+        mem.addArrangedSubview(label("内存：\(Int(store.memoryGB)) GB", size: 12.5, weight: .semibold, color: store.textColor))
+        let slider = NSSlider(value: store.memoryGB, minValue: 1, maxValue: 32, target: self, action: #selector(memoryChanged(_:)))
+        slider.translatesAutoresizingMaskIntoConstraints = false
+        slider.widthAnchor.constraint(equalToConstant: 360).isActive = true
+        mem.addArrangedSubview(slider)
+        addFull(card(mem), to: stack)
+
+        let java = NSStackView()
+        java.orientation = .vertical
+        java.alignment = .leading
+        java.spacing = 4
+        java.addArrangedSubview(label("Java 运行时", size: 12.5, weight: .semibold, color: store.textColor))
+        for j in store.boot?.java ?? [] {
+            java.addArrangedSubview(label("Java \(j.version) · \(j.vendor) · \(j.arch)", size: 10.5, color: store.dimColor))
+        }
+        if (store.boot?.java ?? []).isEmpty { java.addArrangedSubview(label("未检测到 Java", size: 11, color: store.dimColor)) }
+        addFull(card(java), to: stack)
+        return stack
+    }
+
+    private func themePage() -> NSView {
+        let stack = NSStackView()
+        stack.orientation = .vertical
+        stack.alignment = .leading
+        stack.spacing = 10
+        addFull(card(label("首期先接主题预设；完整令牌、元素点选与 CSS 会继续接到共享主题规范。", size: 11, color: store.dimColor)), to: stack)
+        let row = NSStackView()
+        row.orientation = .horizontal
+        row.spacing = 10
+        row.alignment = .top
+        var count = 0
+        for p in ThemePresets.all {
+            let b = NSButton(title: p.name, target: self, action: #selector(themeClicked(_:)))
+            b.tag = ThemePresets.all.firstIndex(where: { $0.id == p.id }) ?? 0
+            b.bezelStyle = .rounded
+            b.setButtonType(.momentaryPushIn)
+            b.contentTintColor = store.theme.id == p.id ? store.accent : store.textColor
+            b.translatesAutoresizingMaskIntoConstraints = false
+            b.widthAnchor.constraint(equalToConstant: 104).isActive = true
+            row.addArrangedSubview(b)
+            count += 1
+            if count % 3 == 0 {
+                stack.addArrangedSubview(row)
+                count = 0
+            }
+        }
+        if count > 0 { stack.addArrangedSubview(row) }
+        return stack
+    }
+
+    @objc private func launchGame() { store.launch() }
+    @objc private func chooseVersion(_ sender: NSButton) {
+        guard let versions = store.boot?.installed, sender.tag < versions.count else { return }
+        store.selectVersion(versions[sender.tag].id)
+    }
+    @objc private func switchAccount(_ sender: NSButton) {
+        guard let id = sender.identifier?.rawValue, let a = store.boot?.accounts.first(where: { $0.id == id }) else { return }
+        store.setActive(a)
+    }
+    @objc private func addOffline() { store.addOffline() }
+    @objc private func offlineNameChanged(_ sender: NSTextField) { store.offlineName = sender.stringValue }
+    @objc private func memoryChanged(_ sender: NSSlider) { store.memoryGB = sender.doubleValue; store.saveMemory() }
+    @objc private func themeClicked(_ sender: NSButton) {
+        guard sender.tag < ThemePresets.all.count else { return }
+        store.applyTheme(ThemePresets.all[sender.tag])
+    }
+}

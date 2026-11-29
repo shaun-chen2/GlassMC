@@ -9,14 +9,14 @@ VERSION="$(python3 -c 'import json;print(json.load(open("../../src-tauri/tauri.c
 
 if [[ ! -x "$CORE" ]]; then
   echo "==> 编译 Rust 核心"
-  ( cd "$ROOT/src-tauri" && cargo build --offline )
+  ( cd "$ROOT/src-tauri" && cargo build --locked )
 fi
 
 echo "==> 编译 SwiftUI"
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 swiftc -target arm64-apple-macosx14.0 -O \
-  -o "$APP/Contents/MacOS/GlassMC" Sources/*.swift \
+  -o "$APP/Contents/MacOS/GlassMC" ../macos-common/Sources/*.swift Sources/*.swift \
   -framework SwiftUI -framework AppKit -framework Combine
 
 cp Info.plist "$APP/Contents/Info.plist"

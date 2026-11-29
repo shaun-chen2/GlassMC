@@ -1,0 +1,48 @@
+name: Native UI
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'native/**'
+      - '.github/workflows/native.yml'
+
+jobs:
+  swiftui-arm64:
+    name: SwiftUI (Apple Silicon)
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Build Rust core
+        run: cargo build --locked
+        working-directory: src-tauri
+      - name: Build SwiftUI app
+        run: ./build.sh
+        working-directory: native/macos-swiftui
+      - uses: actions/upload-artifact@v4
+        with:
+          name: GlassMC-swiftui-arm64
+          path: native/macos-swiftui/build/GlassMC.app
+          if-no-files-found: error
+
+  appkit-intel:
+    name: AppKit (Intel)
+    runs-on: macos-15-intel
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Build Rust core
+        run: cargo build --locked
+        working-directory: src-tauri
+      - name: Build AppKit app
+        run: ./build.sh
+        working-directory: native/macos-appkit
+      - name: Verify architecture
+        run: file build/GlassMC.app/Contents/MacOS/GlassMC | grep -q x86_64
+        working-directory: native/macos-appkit
+      - uses: actions/upload-artifact@v4
+        with:
+          name: GlassMC-appkit-x86_64
+          path: native/macos-appkit/build/GlassMC.app
+          if-no-files-found: error
