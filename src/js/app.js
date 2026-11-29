@@ -321,7 +321,9 @@
   }
 
   function applyTheme() {
-    const t = (S.config && S.config.theme) || 'system';
+    // 主题工作室保存过主题后，模式由主题决定；否则沿用老的「跟随系统/深/浅」设置。
+    const themed = window.GMTheme && window.GMTheme.isActive && window.GMTheme.isActive();
+    const t = themed ? window.GMTheme.get().mode : (S.config && S.config.theme) || 'system';
     const dark = t === 'dark' || (t === 'system' && prefersDark());
     document.documentElement.dataset.theme = dark ? 'dark' : 'light';
     syncToggleScheme();
@@ -1131,6 +1133,10 @@
     }
     S.config = S.boot.config;
     S.javaLoading = IS_TAURI;
+    // 磁盘上的主题优先于 localStorage 缓存（清缓存/换机器后可恢复）
+    if (window.GMTheme && S.boot.theme) {
+      try { window.GMTheme.apply(S.boot.theme); } catch (e) { console.warn('[theme] bootstrap', e); }
+    }
     S.installed = S.boot.installed || [];
     S.running = !!S.boot.running;
 

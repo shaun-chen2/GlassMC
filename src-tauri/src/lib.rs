@@ -29,12 +29,14 @@ mod mods_advanced;
 mod net;
 mod paths;
 mod quick;
+mod rpc;
 mod saves;
 mod security;
 mod servers;
 mod skins;
 mod store;
 mod terracotta;
+mod theme;
 mod tweaks;
 mod update;
 mod yggdrasil;
@@ -155,6 +157,11 @@ pub fn cli_test_terracotta() -> Result<String, String> {
         out.push_str("已请求关闭组件\n");
         Ok(out)
     })
+}
+
+/// 命令行入口：`glassmc --rpc`。给原生 UI 用的行式 JSON-RPC，不打开界面。
+pub fn run_rpc() -> Result<(), String> {
+    rpc::serve()
 }
 
 /// 命令行入口：`glassmc --mcp`。stdio MCP 服务端，不打开界面。
@@ -283,6 +290,12 @@ pub fn run() {
             autoupdate::auto_status,
             autoupdate::auto_check_now,
             autoupdate::auto_install_staged,
+            // ---- 主题 ----
+            theme::theme_get,
+            theme::theme_save,
+            theme::theme_reset,
+            theme::theme_market_list,
+            theme::theme_market_get,
             autoupdate::auto_mark_installed,
             // ---- 安全 ----
             security::mods_security_scan,

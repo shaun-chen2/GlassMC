@@ -1,0 +1,155 @@
+import Foundation
+import SwiftUI
+
+struct InstalledVersion: Decodable, Identifiable {
+    let id: String
+    var kind: String = "release"
+    var loader: String?
+    var inherits: String?
+    var mods: Int = 0
+    var isolated: Bool = false
+    var gameDir: String = ""
+    var jarOk: Bool = false
+    var missingLibs: Int = 0
+    var hasModsDir: Bool = false
+}
+
+struct Account: Decodable, Identifiable {
+    let id: String
+    var type: String = "offline"
+    var username: String = ""
+    var uuid: String?
+    var source: String = ""
+    var skinUrl: String?
+    var skinVariant: String?
+}
+
+struct JavaInstall: Decodable, Identifiable {
+    var id: String { path }
+    let path: String
+    var home: String = ""
+    var version: Int = 0
+    var vendor: String = ""
+    var arch: String = ""
+    var source: String = ""
+}
+
+struct AppConfig: Decodable {
+    var memoryGb: Double = 4
+    var javaPath: String = ""
+    var lastVersion: String = ""
+    var activeAccount: String = ""
+    var offlineName: String = ""
+    var language: String = "zh-CN"
+    var theme: String = "system"
+    var glassOpacity: Double = 1
+}
+
+struct Bootstrap: Decodable {
+    let version: String
+    var dataRoot: String = ""
+    var gameDir: String = ""
+    var os: String = ""
+    var arch: String = ""
+    var platform: String = ""
+    var installed: [InstalledVersion] = []
+    var accounts: [Account] = []
+    var activeAccount: Account?
+    var java: [JavaInstall] = []
+    var running: Bool = false
+    var config: AppConfig = AppConfig()
+    var theme: Theme?
+    var translocated: Bool = false
+}
+
+struct Theme: Codable {
+    var schema: Int = 1
+    var id: String?
+    var name: String?
+    var mode: String?
+    var colors: ThemeColors?
+    var alpha: ThemeAlpha?
+    var radius: ThemeRadius?
+    var type: ThemeType?
+}
+
+struct ThemeColors: Codable {
+    var accent: String?
+    var accent2: String?
+    var accentHi: String?
+    var shell: String?
+    var sidebar: String?
+    var card: String?
+    var text: String?
+    var textDim: String?
+    var textDimmer: String?
+    var border: String?
+}
+
+struct ThemeAlpha: Codable {
+    var shell: Double?
+    var sidebar: Double?
+    var card: Double?
+    var glass: Double?
+}
+
+struct ThemeRadius: Codable {
+    var xl: Double?
+    var lg: Double?
+    var md: Double?
+    var sm: Double?
+    var shell: Double?
+}
+
+struct ThemeType: Codable {
+    var sans: String?
+    var mono: String?
+}
+
+struct ThemePreset: Identifiable {
+    let id: String
+    let name: String
+    let accent: String
+    let accent2: String
+    let shell: String
+    let sidebar: String
+    let text: String
+    let mode: String
+    let swatches: [String]
+}
+
+enum ThemePresets {
+    static let all: [ThemePreset] = [
+        ThemePreset(id: "liquid-glass", name: "液态玻璃", accent: "#5F9FD6", accent2: "#8B7FE8", shell: "#080E18", sidebar: "#040910", text: "#EDF4FD", mode: "dark", swatches: ["#080E18", "#5F9FD6", "#8B7FE8", "#EDF4FD"]),
+        ThemePreset(id: "paper", name: "纸白", accent: "#2F6FED", accent2: "#7C5CE6", shell: "#F7FAFE", sidebar: "#FFFFFF", text: "#101D33", mode: "light", swatches: ["#F7FAFE", "#2F6FED", "#7C5CE6", "#101D33"]),
+        ThemePreset(id: "midnight", name: "午夜", accent: "#38BDF8", accent2: "#818CF8", shell: "#05070B", sidebar: "#03050A", text: "#E5EEF9", mode: "dark", swatches: ["#05070B", "#38BDF8", "#818CF8", "#E5EEF9"]),
+        ThemePreset(id: "neon", name: "霓虹", accent: "#F472B6", accent2: "#A78BFA", shell: "#0B0714", sidebar: "#080410", text: "#F5E9FF", mode: "dark", swatches: ["#0B0714", "#F472B6", "#A78BFA", "#F5E9FF"]),
+        ThemePreset(id: "forest", name: "森林", accent: "#4ADE80", accent2: "#2DD4BF", shell: "#07110C", sidebar: "#040C08", text: "#E8F5EC", mode: "dark", swatches: ["#07110C", "#4ADE80", "#2DD4BF", "#E8F5EC"]),
+        ThemePreset(id: "contrast", name: "高对比", accent: "#FFD400", accent2: "#FFFFFF", shell: "#000000", sidebar: "#000000", text: "#FFFFFF", mode: "dark", swatches: ["#000000", "#FFFFFF", "#FFD400", "#FFFFFF"])
+    ]
+}
+
+extension Color {
+    init(hex: String, fallback: Color = .gray) {
+        var s = hex.trimmingCharacters(in: .whitespacesAndNewlines).replacingOccurrences(of: "#", with: "")
+        if s.count == 3 { s = s.map { "\($0)\($0)" }.joined() }
+        guard s.count == 6, let v = UInt64(s, radix: 16) else { self = fallback; return }
+        self.init(.sRGB,
+                  red: Double((v >> 16) & 0xFF) / 255,
+                  green: Double((v >> 8) & 0xFF) / 255,
+                  blue: Double(v & 0xFF) / 255,
+                  opacity: 1)
+    }
+}
+
+enum LoaderName {
+    static func display(_ raw: String?) -> String {
+        switch raw {
+        case "neoforge": return "NeoForge"
+        case "forge": return "Forge"
+        case "fabric": return "Fabric"
+        case "quilt": return "Quilt"
+        default: return "Vanilla"
+        }
+    }
+}

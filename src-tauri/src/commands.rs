@@ -33,6 +33,8 @@ pub struct Bootstrap {
     /// macOS 从 DMG / 下载目录直接打开时，系统会把 app 放到随机只读路径（App Translocation）。
     /// 这种状态下启动更慢，自动更新也无法替换，需要提示用户拖进「应用程序」。
     pub translocated: bool,
+    /// 已保存的自定义主题；前端在首帧前应用，避免二次 IPC 闪烁。
+    pub theme: Option<serde_json::Value>,
 }
 
 fn platform_label() -> String {
@@ -97,6 +99,7 @@ pub fn bootstrap(state: State<'_, ConfigState>, tier: State<'_, glass::TierState
         translocated: std::env::current_exe()
             .map(|p| p.to_string_lossy().contains("AppTranslocation"))
             .unwrap_or(false),
+        theme: crate::theme::bootstrap_theme(),
         active_account: active,
         accounts,
         config: cfg,

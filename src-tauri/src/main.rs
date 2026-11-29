@@ -48,6 +48,14 @@ fn main() {
         }
         return;
     }
+    // 原生 UI 的本地 JSON-RPC 服务端：不作为桌面应用启动
+    if args.iter().any(|a| a == "--rpc") {
+        if let Err(e) = glassmc_lib::run_rpc() {
+            eprintln!("RPC 服务失败：{e}");
+            std::process::exit(1);
+        }
+        return;
+    }
     // MCP stdio 服务端：由 MCP 客户端作为子进程拉起，不打开窗口
     if args.iter().any(|a| a == "--mcp") {
         if let Err(e) = glassmc_lib::run_mcp() {

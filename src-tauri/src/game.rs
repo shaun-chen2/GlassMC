@@ -148,6 +148,59 @@ pub fn spawn(app: AppHandle, built: &BuiltCommand) -> Result<u32, String> {
     Ok(pid)
 }
 
+/// 给原生 UI / RPC 用的无事件启动：日志落盘，进程句柄与 GUI 版本共用同一个 slot。
+pub fn spawn_headless(built: &BuiltCommand) -> Result<u32, String> {
+    if is_running() {
+        return Err("已经有一个游戏在运行了".into());
+    }
+    let log_dir = paths::paths().log_dir.clone();
+    let _ = std::fs::create_dir_all(&log_dir);
+    let log_path = log_dir.join("game-latest.log");
+    let header = format!(
+        "=== GlassMC 启动 ===\n版本: {}\nJava: {} (major {})\n工作目录: {}\n内存: {} MB\nclasspath: {} 项，缺失 {} 项\n主命令: {}\n参数:\n  {}\n\n",
+        built.version_id,
+        built.program,
+        built.java_version,
+        built.cwd,
+        built.max_memory_mb,
+        built.classpath_count,
+        built.missing_files,
+        built.program,
+        built.args.join("\n  ")
+    );
+    let _ = std::fs::write(&log_path, header);
+
+    let out = OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(&log_path)
+        .map_err(|e| format!("打开日志文件失败：{e}"))?;
+    let err = out
+        .try_clone()
+        .map_err(|e| format!("复制日志句柄失败：{e}"))?;
+
+    let mut cmd = Command::new(&built.program);
+    cmd.args(&built.args)
+        .current_dir(&built.cwd)
+        .stdin(Stdio::null())
+        .stdout(Stdio::from(out))
+        .stderr(Stdio::from(err));
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        cmd.creation_flags(0x0800_0000);
+    }
+    let child = cmd.spawn().map_err(|e| {
+        format!(
+            "启动失败：{e}\n可执行文件：{}\n工作目录：{}",
+            built.program, built.cwd
+        )
+    })?;
+    let pid = child.id();
+    *slot().lock().unwrap() = Some(child);
+    Ok(pid)
+}
+
 pub fn kill() -> Result<(), String> {
     let mut guard = slot().lock().unwrap();
     match guard.as_mut() {
