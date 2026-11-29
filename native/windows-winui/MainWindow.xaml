@@ -1,0 +1,52 @@
+<Window
+    x:Class="GlassMC.MainWindow"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    Title="GlassMC">
+
+    <Grid x:Name="RootGrid">
+        <NavigationView
+            x:Name="Nav"
+            PaneDisplayMode="Left"
+            IsPaneOpen="True"
+            OpenPaneLength="208"
+            CompactPaneLength="48"
+            IsSettingsVisible="False"
+            IsBackButtonVisible="Collapsed"
+            SelectionChanged="Nav_SelectionChanged">
+
+            <NavigationView.MenuItems>
+                <NavigationViewItem Content="首页" Tag="home">
+                    <NavigationViewItem.Icon><FontIcon Glyph="&#xE80F;"/></NavigationViewItem.Icon>
+                </NavigationViewItem>
+                <NavigationViewItem Content="版本" Tag="versions">
+                    <NavigationViewItem.Icon><FontIcon Glyph="&#xE7B8;"/></NavigationViewItem.Icon>
+                </NavigationViewItem>
+                <NavigationViewItem Content="账号" Tag="accounts">
+                    <NavigationViewItem.Icon><FontIcon Glyph="&#xE77B;"/></NavigationViewItem.Icon>
+                </NavigationViewItem>
+                <NavigationViewItem Content="设置" Tag="settings">
+                    <NavigationViewItem.Icon><FontIcon Glyph="&#xE713;"/></NavigationViewItem.Icon>
+                </NavigationViewItem>
+                <NavigationViewItem Content="外观" Tag="theme">
+                    <NavigationViewItem.Icon><FontIcon Glyph="&#xE790;"/></NavigationViewItem.Icon>
+                </NavigationViewItem>
+            </NavigationView.MenuItems>
+
+            <NavigationView.PaneFooter>
+                <Border Margin="8,4,8,10" Padding="10,8" CornerRadius="9"
+                        Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                        BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1">
+                    <StackPanel Spacing="1">
+                        <TextBlock x:Name="AccountName" Text="—" FontSize="12" FontWeight="SemiBold"/>
+                        <TextBlock x:Name="AccountType" Text="—" FontSize="10" Opacity="0.6"/>
+                    </StackPanel>
+                </Border>
+            </NavigationView.PaneFooter>
+
+            <ScrollViewer>
+                <StackPanel x:Name="PageHost" Padding="24" Spacing="14"/>
+            </ScrollViewer>
+        </NavigationView>
+    </Grid>
+</Window>

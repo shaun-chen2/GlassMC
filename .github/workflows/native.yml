@@ -46,3 +46,26 @@ jobs:
           name: GlassMC-appkit-x86_64
           path: native/macos-appkit/build/GlassMC.app
           if-no-files-found: error
+
+  winui-x64:
+    name: WinUI 3 (Windows x64)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+      - name: Build WinUI app
+        shell: pwsh
+        run: ./native/windows-winui/build.ps1
+      - name: Verify outputs
+        shell: pwsh
+        run: |
+          if (!(Test-Path "native/windows-winui/build/GlassMC.exe")) { throw "GlassMC.exe missing" }
+          if (!(Test-Path "native/windows-winui/build/glassmc-core.exe")) { throw "core missing" }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: GlassMC-winui-x64
+          path: native/windows-winui/build/
+          if-no-files-found: error
