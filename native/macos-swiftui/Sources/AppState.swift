@@ -34,6 +34,7 @@ final class AppState: ObservableObject {
     @Published var offlineName: String = "Steve"
     @Published var running = false
     @Published var selectedTheme: ThemePreset = ThemePresets.all[0]
+    @Published var activeTheme: Theme = AppState.fallbackTheme()
     @Published var memoryGB: Double = 4
 
     private var rpc: RPCClient?
@@ -180,47 +181,82 @@ final class AppState: ObservableObject {
 
     func applyPreset(_ p: ThemePreset) {
         selectedTheme = p
-        let theme: [String: Any] = [
-            "schema": 1, "id": p.id, "name": p.name, "mode": p.mode,
-            "colors": [
-                "accent": p.accent, "accent2": p.accent2, "accentHi": p.accent,
-                "shell": p.shell, "sidebar": p.sidebar, "text": p.text,
-                "textDim": p.text, "textDimmer": p.text, "card": "#FFFFFF",
-                "input": "#FFFFFF", "sheet": p.shell, "border": p.accent
-            ],
-            "alpha": [
-                "shell": 0.9, "sidebar": 0.7, "card": 0.07, "cardHi": 0.12,
-                "input": 0.06, "sheet": 0.97, "border": 0.25, "borderHi": 0.5,
-                "hover": 0.06, "active": 0.2, "glass": 1
-            ],
-            "radius": ["xl": 18, "lg": 14, "md": 10, "sm": 7, "shell": 14],
-            "layout": ["sidebarWidth": 208, "titlebarHeight": 44, "pagePad": 18, "cardPad": 14, "navHeight": 36, "density": 1],
-            "type": ["sans": "-apple-system", "mono": "Menlo"],
-            "effects": ["shadow": "0 20px 44px -26px rgba(0,0,0,.95)", "shadowPop": "0 26px 70px -28px rgba(0,0,0,.85)", "borderWidth": 1],
-            "overrides": [],
-            "customCss": ""
-        ]
-        rpc?.call("theme_save", ["theme": theme]) { [weak self] result in
+        let t = AppState.theme(from: p)
+        activeTheme = t
+        saveTheme(t)
+    }
+
+    /// 工作室实时预览：只改内存里的当前主题，保存按钮才写盘。
+    func previewTheme(_ t: Theme) {
+        activeTheme = t
+        if let id = t.id, let p = ThemePresets.all.first(where: { $0.id == id }) { selectedTheme = p }
+    }
+
+    func saveTheme(_ t: Theme) {
+        previewTheme(t)
+        guard let data = try? JSONEncoder().encode(t),
+              let obj = try? JSONSerialization.jsonObject(with: data) else { return }
+        rpc?.call("theme_save", ["theme": obj]) { [weak self] result in
             DispatchQueue.main.async {
                 if case .failure(let e) = result { self?.status = "主题保存失败：\(e.localizedDescription)" }
-                else { self?.status = "已套用主题 \(p.name)" }
+                else { self?.status = "已保存主题 \(t.name ?? "")" }
             }
         }
     }
 
     private func themeFrom(_ t: Theme) {
-        guard let id = t.id, let p = ThemePresets.all.first(where: { $0.id == id }) else { return }
-        selectedTheme = p
+        activeTheme = t
+        if let id = t.id, let p = ThemePresets.all.first(where: { $0.id == id }) { selectedTheme = p }
+    }
+
+    static func fallbackTheme() -> Theme {
+        let json = """
+        {"schema":1,"id":"liquid-glass","name":"液态玻璃","mode":"dark",
+         "colors":{"accent":"#5F9FD6","accent2":"#8B7FE8","accentHi":"#93C7F0","ok":"#4ADE80","warn":"#E5C07B","danger":"#F87171","shell":"#080E18","sidebar":"#040910","card":"#FFFFFF","input":"#FFFFFF","sheet":"#0F1621","text":"#EDF4FD","textDim":"#A9BCD2","textDimmer":"#7E92A9","border":"#88B4DC"},
+         "alpha":{"shell":0.84,"sidebar":0.52,"card":0.062,"cardHi":0.095,"input":0.055,"sheet":0.97,"border":0.17,"borderHi":0.34,"hover":0.055,"active":0.17,"glass":1},
+         "radius":{"xl":18,"lg":14,"md":10,"sm":7,"shell":14},
+         "layout":{"sidebarWidth":208,"titlebarHeight":44,"pagePad":18,"cardPad":14,"navHeight":36,"density":1},
+         "type":{"sans":"-apple-system","mono":"Menlo"},
+         "effects":{"shadow":"0 20px 44px -26px rgba(0,0,0,.95)","shadowPop":"0 26px 70px -28px rgba(0,0,0,.85)","borderWidth":1}}
+        """
+        return (try? JSONDecoder().decode(Theme.self, from: Data(json.utf8))) ?? Theme()
+    }
+
+    static func theme(from p: ThemePreset) -> Theme {
+        var t = fallbackTheme()
+        t.id = p.id; t.name = p.name; t.mode = p.mode
+        t.colors?.accent = p.accent
+        t.colors?.accent2 = p.accent2
+        t.colors?.accentHi = p.accent
+        t.colors?.shell = p.shell
+        t.colors?.sidebar = p.sidebar
+        t.colors?.text = p.text
+        t.colors?.textDim = p.text
+        t.colors?.textDimmer = p.text
+        t.colors?.border = p.accent
+        t.colors?.sheet = p.shell
+        if p.mode == "light" {
+            t.alpha?.shell = 0.88; t.alpha?.sidebar = 0.55; t.alpha?.card = 0.70
+            t.alpha?.cardHi = 0.92; t.alpha?.input = 0.78; t.alpha?.border = 0.14; t.alpha?.borderHi = 0.28
+        }
+        if p.id == "contrast" {
+            t.radius?.xl = 4; t.radius?.lg = 3; t.radius?.md = 2; t.radius?.sm = 2; t.radius?.shell = 0
+            t.effects?.borderWidth = 2; t.effects?.shadow = "none"; t.effects?.shadowPop = "none"
+        }
+        return t
     }
 
     // MARK: - 主题色
-    var accent: Color { Color(hex: selectedTheme.accent) }
-    var accent2: Color { Color(hex: selectedTheme.accent2) }
-    var shell: Color { Color(hex: selectedTheme.shell) }
-    var sidebar: Color { Color(hex: selectedTheme.sidebar) }
-    var textColor: Color { Color(hex: selectedTheme.text) }
-    var isLight: Bool { selectedTheme.mode == "light" }
-    var dimText: Color { textColor.opacity(0.62) }
-    var card: Color { isLight ? Color.black.opacity(0.045) : Color.white.opacity(0.065) }
-    var border: Color { isLight ? Color.black.opacity(0.10) : Color.white.opacity(0.12) }
+    var accent: Color { Color(hex: activeTheme.colors?.accent ?? "#5F9FD6") }
+    var accent2: Color { Color(hex: activeTheme.colors?.accent2 ?? "#8B7FE8") }
+    var shell: Color { Color(hex: activeTheme.colors?.shell ?? "#080E18").opacity(activeTheme.alpha?.shell ?? 0.84) }
+    var sidebar: Color { Color(hex: activeTheme.colors?.sidebar ?? "#040910").opacity(activeTheme.alpha?.sidebar ?? 0.52) }
+    var textColor: Color { Color(hex: activeTheme.colors?.text ?? "#EDF4FD") }
+    var isLight: Bool { activeTheme.mode == "light" }
+    var dimText: Color { Color(hex: activeTheme.colors?.textDim ?? "#A9BCD2") }
+    var card: Color { Color(hex: activeTheme.colors?.card ?? "#FFFFFF").opacity(activeTheme.alpha?.card ?? 0.062) }
+    var border: Color { Color(hex: activeTheme.colors?.border ?? "#88B4DC").opacity(activeTheme.alpha?.border ?? 0.17) }
+    var sidebarWidth: CGFloat { CGFloat(activeTheme.layout?.sidebarWidth ?? 208) }
+    var radiusLg: CGFloat { CGFloat(activeTheme.radius?.lg ?? 14) }
+    var glassAlpha: Double { activeTheme.alpha?.glass ?? 1 }
 }

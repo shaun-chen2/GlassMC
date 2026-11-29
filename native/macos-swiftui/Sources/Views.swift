@@ -132,8 +132,8 @@ struct RootView: View {
         }
         .padding(.horizontal, 8)
         .padding(.bottom, 10)
-        .frame(width: 208)
-        .background(app.sidebar.opacity(0.72))
+        .frame(width: app.sidebarWidth)
+        .background(app.sidebar)
     }
 
     private var content: some View {
@@ -365,43 +365,296 @@ struct SettingsView: View {
 
 // MARK: - 外观
 
+import SwiftUI
+
+final class ThemeDraft: ObservableObject {
+    @Published var theme: Theme
+    var onChange: ((Theme) -> Void)?
+
+    init(theme: Theme, onChange: ((Theme) -> Void)? = nil) {
+        self.theme = theme
+        self.onChange = onChange
+    }
+
+    private func changed() {
+        let t = theme
+        theme = t
+        onChange?(t)
+    }
+
+    func setTheme(_ t: Theme) {
+        theme = t
+        onChange?(t)
+    }
+
+    func setColor(_ key: String, _ value: String) {
+        if theme.colors == nil { theme.colors = ThemeColors() }
+        switch key {
+        case "accent": theme.colors?.accent = value
+        case "accent2": theme.colors?.accent2 = value
+        case "accentHi": theme.colors?.accentHi = value
+        case "shell": theme.colors?.shell = value
+        case "sidebar": theme.colors?.sidebar = value
+        case "card": theme.colors?.card = value
+        case "text": theme.colors?.text = value
+        case "textDim": theme.colors?.textDim = value
+        case "textDimmer": theme.colors?.textDimmer = value
+        case "border": theme.colors?.border = value
+        default: break
+        }
+        changed()
+    }
+
+    func setAlpha(_ key: String, _ value: Double) {
+        if theme.alpha == nil { theme.alpha = ThemeAlpha() }
+        switch key {
+        case "shell": theme.alpha?.shell = value
+        case "sidebar": theme.alpha?.sidebar = value
+        case "card": theme.alpha?.card = value
+        case "glass": theme.alpha?.glass = value
+        default: break
+        }
+        changed()
+    }
+
+    func setRadius(_ key: String, _ value: Double) {
+        if theme.radius == nil { theme.radius = ThemeRadius() }
+        switch key {
+        case "xl": theme.radius?.xl = value
+        case "lg": theme.radius?.lg = value
+        case "md": theme.radius?.md = value
+        case "sm": theme.radius?.sm = value
+        case "shell": theme.radius?.shell = value
+        default: break
+        }
+        changed()
+    }
+
+    func setLayout(_ key: String, _ value: Double) {
+        if theme.layout == nil { theme.layout = ThemeLayout() }
+        switch key {
+        case "sidebarWidth": theme.layout?.sidebarWidth = value
+        case "titlebarHeight": theme.layout?.titlebarHeight = value
+        case "pagePad": theme.layout?.pagePad = value
+        case "cardPad": theme.layout?.cardPad = value
+        case "navHeight": theme.layout?.navHeight = value
+        case "density": theme.layout?.density = value
+        default: break
+        }
+        changed()
+    }
+
+    func setMode(_ mode: String) {
+        theme.mode = mode
+        changed()
+    }
+
+    func colorBinding(_ key: String) -> Binding<Color> {
+        Binding(
+            get: { Color(hex: self.colorHex(key)) },
+            set: { self.setColor(key, $0.hexString) }
+        )
+    }
+
+    func colorHex(_ key: String) -> String {
+        switch key {
+        case "accent": return theme.colors?.accent ?? "#5F9FD6"
+        case "accent2": return theme.colors?.accent2 ?? "#8B7FE8"
+        case "accentHi": return theme.colors?.accentHi ?? "#93C7F0"
+        case "shell": return theme.colors?.shell ?? "#080E18"
+        case "sidebar": return theme.colors?.sidebar ?? "#040910"
+        case "card": return theme.colors?.card ?? "#FFFFFF"
+        case "text": return theme.colors?.text ?? "#EDF4FD"
+        case "textDim": return theme.colors?.textDim ?? "#A9BCD2"
+        case "textDimmer": return theme.colors?.textDimmer ?? "#7E92A9"
+        case "border": return theme.colors?.border ?? "#88B4DC"
+        default: return "#FFFFFF"
+        }
+    }
+
+    func alphaBinding(_ key: String) -> Binding<Double> {
+        Binding(
+            get: {
+                switch key {
+                case "shell": return self.theme.alpha?.shell ?? 0.84
+                case "sidebar": return self.theme.alpha?.sidebar ?? 0.52
+                case "card": return self.theme.alpha?.card ?? 0.062
+                default: return self.theme.alpha?.glass ?? 1
+                }
+            },
+            set: { self.setAlpha(key, $0) }
+        )
+    }
+
+    func layoutBinding(_ key: String) -> Binding<Double> {
+        Binding(
+            get: {
+                switch key {
+                case "sidebarWidth": return self.theme.layout?.sidebarWidth ?? 208
+                case "titlebarHeight": return self.theme.layout?.titlebarHeight ?? 44
+                case "pagePad": return self.theme.layout?.pagePad ?? 18
+                case "cardPad": return self.theme.layout?.cardPad ?? 14
+                default: return self.theme.layout?.density ?? 1
+                }
+            },
+            set: { self.setLayout(key, $0) }
+        )
+    }
+
+    func radiusBinding(_ key: String) -> Binding<Double> {
+        Binding(
+            get: {
+                switch key {
+                case "xl": return self.theme.radius?.xl ?? 18
+                case "lg": return self.theme.radius?.lg ?? 14
+                case "md": return self.theme.radius?.md ?? 10
+                case "sm": return self.theme.radius?.sm ?? 7
+                default: return self.theme.radius?.shell ?? 14
+                }
+            },
+            set: { self.setRadius(key, $0) }
+        )
+    }
+}
+
 struct ThemeView: View {
     @ObservedObject var app: AppState
+    @StateObject private var draft: ThemeDraft
+    @StateObject private var jsonBox = JsonBox()
 
-    private let columns = [GridItem(.adaptive(minimum: 160), spacing: 12)]
+    private let columns = [GridItem(.adaptive(minimum: 150), spacing: 10)]
+    private let colorKeys: [(String, String)] = [
+        ("accent", "主强调色"), ("accent2", "次强调色"), ("accentHi", "高亮"),
+        ("shell", "窗口底色"), ("sidebar", "侧栏底色"), ("card", "卡片颜色"),
+        ("text", "主文字"), ("textDim", "次文字"), ("textDimmer", "弱文字"),
+        ("border", "描边")
+    ]
+
+    init(app: AppState) {
+        self.app = app
+        _draft = StateObject(wrappedValue: ThemeDraft(theme: app.activeTheme, onChange: { app.previewTheme($0) }))
+    }
 
     var body: some View {
         GlassCard(app: app) {
-            VStack(alignment: .leading, spacing: 5) {
-                Text("首期先接主题预设").font(.system(size: 13, weight: .semibold)).foregroundStyle(app.textColor)
-                Text("完整的设计令牌、元素点选与自定义 CSS 会按共享主题规范继续迁移到四端。")
+            VStack(alignment: .leading, spacing: 8) {
+                Text("外观工作室").font(.system(size: 16, weight: .semibold)).foregroundStyle(app.textColor)
+                Text("颜色、透明度、圆角、布局都可以改；保存后写入共享 theme.json。元素点选与自定义 CSS 属于 WebView 能力，原生端用令牌 + JSON 覆盖。")
                     .font(.system(size: 10.5)).foregroundStyle(app.dimText)
-            }
-        }
-        LazyVGrid(columns: columns, spacing: 12) {
-            ForEach(ThemePresets.all) { p in
-                Button { app.applyPreset(p) } label: {
-                    VStack(alignment: .leading, spacing: 9) {
-                        HStack(spacing: 5) {
-                            ForEach(p.swatches, id: \.self) { c in
-                                Circle().fill(Color(hex: c)).frame(width: 16, height: 16)
-                                    .overlay(Circle().stroke(Color.white.opacity(0.15), lineWidth: 1))
-                            }
-                            Spacer()
-                            if app.selectedTheme.id == p.id {
-                                Image(systemName: "checkmark.circle.fill").foregroundStyle(app.accent)
-                            }
-                        }
-                        Text(p.name).font(.system(size: 12.5, weight: .medium)).foregroundStyle(app.textColor)
-                        Text(p.mode == "light" ? "浅色" : "深色").font(.system(size: 10)).foregroundStyle(app.dimText)
+                HStack(spacing: 8) {
+                    Button("保存主题") { app.saveTheme(draft.theme) }
+                        .buttonStyle(PrimaryButtonStyle(color: app.accent))
+                    Button("恢复默认") {
+                        let t = AppState.fallbackTheme()
+                        draft.setTheme(t)
+                        app.saveTheme(t)
                     }
-                    .padding(12)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(RoundedRectangle(cornerRadius: 12).fill(app.selectedTheme.id == p.id ? app.accent.opacity(0.14) : app.card))
-                    .overlay(RoundedRectangle(cornerRadius: 12).stroke(app.selectedTheme.id == p.id ? app.accent.opacity(0.55) : app.border, lineWidth: 1))
+                    .buttonStyle(.borderless).font(.system(size: 11)).foregroundStyle(app.dimText)
+                    Spacer()
+                    Text(draft.theme.name ?? "未命名").font(.system(size: 10, design: .monospaced)).foregroundStyle(app.dimText)
                 }
-                .buttonStyle(.plain)
             }
         }
+
+        GlassCard(app: app) {
+            VStack(alignment: .leading, spacing: 9) {
+                Text("预设").font(.system(size: 12.5, weight: .semibold)).foregroundStyle(app.textColor)
+                LazyVGrid(columns: columns, spacing: 8) {
+                    ForEach(ThemePresets.all) { p in
+                        Button {
+                            let t = AppState.theme(from: p)
+                            draft.setTheme(t)
+                            app.saveTheme(t)
+                        } label: {
+                            HStack(spacing: 5) {
+                                ForEach(p.swatches, id: \.self) { c in
+                                    Circle().fill(Color(hex: c)).frame(width: 15, height: 15)
+                                }
+                                Text(p.name).font(.system(size: 10.5)).foregroundStyle(app.textColor)
+                                Spacer()
+                                if draft.theme.id == p.id { Image(systemName: "checkmark").font(.system(size: 9)).foregroundStyle(app.accent) }
+                            }
+                            .padding(8)
+                            .background(RoundedRectangle(cornerRadius: 8).fill(app.card))
+                            .overlay(RoundedRectangle(cornerRadius: 8).stroke(app.border, lineWidth: 1))
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
+        }
+
+        GlassCard(app: app) {
+            VStack(alignment: .leading, spacing: 11) {
+                Text("颜色").font(.system(size: 12.5, weight: .semibold)).foregroundStyle(app.textColor)
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 160), spacing: 8)], spacing: 7) {
+                    ForEach(colorKeys, id: \.0) { key, label in
+                        HStack(spacing: 7) {
+                            ColorPicker("", selection: draft.colorBinding(key), supportsOpacity: false)
+                                .labelsHidden().frame(width: 26)
+                            Text(label).font(.system(size: 10.5)).foregroundStyle(app.dimText)
+                            Spacer()
+                            Text(draft.colorHex(key)).font(.system(size: 9, design: .monospaced)).foregroundStyle(app.dimText)
+                        }
+                    }
+                }
+            }
+        }
+
+        GlassCard(app: app) {
+            VStack(alignment: .leading, spacing: 10) {
+                Text("透明度与尺寸").font(.system(size: 12.5, weight: .semibold)).foregroundStyle(app.textColor)
+                sliderRow("窗口不透明度", draft.alphaBinding("shell"), 0...1, format: "%.2f")
+                sliderRow("侧栏不透明度", draft.alphaBinding("sidebar"), 0...1, format: "%.2f")
+                sliderRow("卡片不透明度", draft.alphaBinding("card"), 0...0.5, format: "%.2f")
+                sliderRow("整体玻璃系数", draft.alphaBinding("glass"), 0...1, format: "%.2f")
+                sliderRow("侧栏宽度", draft.layoutBinding("sidebarWidth"), 56...360, format: "%.0f")
+                sliderRow("标题栏高度", draft.layoutBinding("titlebarHeight"), 32...80, format: "%.0f")
+                sliderRow("大圆角", draft.radiusBinding("lg"), 0...40, format: "%.0f")
+            }
+        }
+
+        GlassCard(app: app) {
+            VStack(alignment: .leading, spacing: 8) {
+                HStack {
+                    Text("完整 JSON").font(.system(size: 12.5, weight: .semibold)).foregroundStyle(app.textColor)
+                    Spacer()
+                    Button("导出") { jsonBox.text = (try? JSONEncoder.pretty.encode(draft.theme)).flatMap { String(data: $0, encoding: .utf8) } ?? "" }
+                        .buttonStyle(.borderless).font(.system(size: 10)).foregroundStyle(app.dimText)
+                    Button("导入") {
+                        if let t = try? JSONDecoder().decode(Theme.self, from: Data(jsonBox.text.utf8)) {
+                            draft.setTheme(t); app.saveTheme(t)
+                        }
+                    }
+                    .buttonStyle(.borderless).font(.system(size: 10)).foregroundStyle(app.dimText)
+                }
+                TextEditor(text: Binding(get: { jsonBox.text }, set: { jsonBox.text = $0 }))
+                    .font(.system(size: 10, design: .monospaced))
+                    .frame(minHeight: 160)
+                    .scrollContentBackground(.hidden)
+                    .padding(8)
+                    .background(RoundedRectangle(cornerRadius: 8).fill(Color.black.opacity(0.18)))
+            }
+        }
+    }
+
+    private func sliderRow(_ label: String, _ value: Binding<Double>, _ range: ClosedRange<Double>, format: String) -> some View {
+        HStack(spacing: 10) {
+            Text(label).font(.system(size: 10.5)).foregroundStyle(app.dimText).frame(width: 88, alignment: .leading)
+            Slider(value: value, in: range).tint(app.accent)
+            Text(String(format: format, value.wrappedValue)).font(.system(size: 9.5, design: .monospaced)).foregroundStyle(app.dimText).frame(width: 38, alignment: .trailing)
+        }
+    }
+}
+
+final class JsonBox: ObservableObject {
+    @Published var text: String = ""
+}
+
+extension JSONEncoder {
+    static var pretty: JSONEncoder {
+        let e = JSONEncoder()
+        e.outputFormatting = [.prettyPrinted, .sortedKeys]
+        return e
     }
 }

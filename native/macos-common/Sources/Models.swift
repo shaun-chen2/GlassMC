@@ -69,16 +69,23 @@ struct Theme: Codable {
     var colors: ThemeColors?
     var alpha: ThemeAlpha?
     var radius: ThemeRadius?
+    var layout: ThemeLayout?
     var type: ThemeType?
+    var effects: ThemeEffects?
 }
 
 struct ThemeColors: Codable {
     var accent: String?
     var accent2: String?
     var accentHi: String?
+    var ok: String?
+    var warn: String?
+    var danger: String?
     var shell: String?
     var sidebar: String?
     var card: String?
+    var input: String?
+    var sheet: String?
     var text: String?
     var textDim: String?
     var textDimmer: String?
@@ -89,6 +96,13 @@ struct ThemeAlpha: Codable {
     var shell: Double?
     var sidebar: Double?
     var card: Double?
+    var cardHi: Double?
+    var input: Double?
+    var sheet: Double?
+    var border: Double?
+    var borderHi: Double?
+    var hover: Double?
+    var active: Double?
     var glass: Double?
 }
 
@@ -100,9 +114,24 @@ struct ThemeRadius: Codable {
     var shell: Double?
 }
 
+struct ThemeLayout: Codable {
+    var sidebarWidth: Double?
+    var titlebarHeight: Double?
+    var pagePad: Double?
+    var cardPad: Double?
+    var navHeight: Double?
+    var density: Double?
+}
+
 struct ThemeType: Codable {
     var sans: String?
     var mono: String?
+}
+
+struct ThemeEffects: Codable {
+    var shadow: String?
+    var shadowPop: String?
+    var borderWidth: Double?
 }
 
 struct ThemePreset: Identifiable {
