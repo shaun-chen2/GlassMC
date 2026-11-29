@@ -91,7 +91,7 @@ public sealed class RpcClient : IDisposable
         });
         await _input.WriteLineAsync(payload);
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-        await using var _ = cts.Token.Register(() => tcs.TrySetException(new TimeoutException($"RPC 超时：{method}")));
+        using var _ = cts.Token.Register(() => tcs.TrySetException(new TimeoutException($"RPC 超时：{method}")));
         return await tcs.Task;
     }
 
