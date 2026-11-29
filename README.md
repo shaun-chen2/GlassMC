@@ -1,7 +1,7 @@
 # GlassMC
 
 **一个把「装游戏」这件事藏起来的 Minecraft 启动器。**
-界面是液态玻璃——窗口本身向系统申请原生毛玻璃，不是网页里堆出来的假透明。
+界面默认是液态玻璃，但不再被它锁死——颜色、字体、圆角、布局、元素和 CSS 都能改，窗口本身仍向系统申请原生毛玻璃。
 
 [![Release](https://img.shields.io/github/v/release/shaun-chen2/GlassMC?style=flat-square&label=release)](https://github.com/shaun-chen2/GlassMC/releases/latest)
 [![CI](https://github.com/shaun-chen2/GlassMC/actions/workflows/ci.yml/badge.svg)](https://github.com/shaun-chen2/GlassMC/actions/workflows/ci.yml)
@@ -156,6 +156,8 @@ HMCL 配置里存着的登录令牌也会顺手带过来。
 - **启动参数**：自定义 JVM 参数、游戏窗口尺寸，改完立即生效。
 - **实时日志**：启动时窗口里滚动显示游戏输出，同时落盘到 `logs/game-latest.log`。
 - **界面**：玻璃不透明度可调（0.35 ~ 1.0），跟随系统深浅色，可切纯深 / 纯浅。
+- **主题工作室**：57 个设计令牌（颜色 / 透明度 / 圆角 / 布局 / 字体 / 阴影）、元素点选覆盖、
+  自定义 CSS、JSON 导入导出与分享码、在线主题市场；首次启动先选外观。
 - **多语言**：简体中文 / English / 跟随系统，切换即时生效；界面文案与提示都走同一套表。
 - **个性化**：自定义背景图（透明度可调）与启动音效，只读本地文件、不上传。
 - **无障碍**：界面缩放 85%–125%、加强的键盘焦点框、图标按钮读屏标签，

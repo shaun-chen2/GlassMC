@@ -1,0 +1,68 @@
+{
+  "schema": 1,
+  "mode": "dark",
+  "colors": {
+    "accent": "#4ADE80",
+    "accent2": "#2DD4BF",
+    "accentHi": "#86EFAC",
+    "ok": "#4ADE80",
+    "warn": "#E5C07B",
+    "danger": "#F87171",
+    "shell": "#07110C",
+    "sidebar": "#040C08",
+    "card": "#FFFFFF",
+    "input": "#FFFFFF",
+    "sheet": "#0B1710",
+    "text": "#E8F5EC",
+    "textDim": "#A7C4B2",
+    "textDimmer": "#6F8F7C",
+    "border": "#3F6B52"
+  },
+  "alpha": {
+    "shell": 0.86,
+    "sidebar": 0.55,
+    "card": 0.06,
+    "cardHi": 0.1,
+    "input": 0.055,
+    "sheet": 0.97,
+    "border": 0.2,
+    "borderHi": 0.38,
+    "hover": 0.055,
+    "active": 0.17,
+    "glass": 1
+  },
+  "radius": {
+    "xl": 16,
+    "lg": 12,
+    "md": 9,
+    "sm": 6,
+    "shell": 12
+  },
+  "layout": {
+    "sidebarWidth": 208,
+    "titlebarHeight": 44,
+    "pagePad": 18,
+    "cardPad": 14,
+    "navHeight": 36,
+    "density": 1
+  },
+  "type": {
+    "sans": "-apple-system, BlinkMacSystemFont, \"PingFang SC\", \"Helvetica Neue\", \"Segoe UI\", \"Microsoft YaHei\", sans-serif",
+    "mono": "Menlo, \"SF Mono\", ui-monospace, \"Cascadia Mono\", \"DejaVu Sans Mono\", monospace"
+  },
+  "effects": {
+    "shadow": "0 20px 44px -26px rgba(0, 0, 0, .95)",
+    "shadowPop": "0 26px 70px -28px rgba(0, 0, 0, .85)",
+    "borderWidth": 1
+  },
+  "background": {
+    "image": "",
+    "opacity": 0.35,
+    "dim": 0,
+    "fit": "cover"
+  },
+  "overrides": [],
+  "customCss": "",
+  "name": "森林",
+  "id": "forest"
+}

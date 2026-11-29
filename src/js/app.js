@@ -152,6 +152,26 @@
         };
       case 'auto_install_staged':
         throw new Error('预览模式不支持安装更新');
+      case 'theme_get':
+        return null;
+      case 'theme_save':
+        return args.theme || null;
+      case 'theme_reset':
+        return null;
+      case 'theme_market_list': {
+        const presets = (window.GMTheme && window.GMTheme.PRESETS) || [];
+        return {
+          version: 1,
+          themes: presets.map((p) => ({
+            id: p.id, name: p.name, author: 'GlassMC', description: p.desc,
+            mode: p.mode, swatches: p.swatches
+          }))
+        };
+      }
+      case 'theme_market_get': {
+        const p = ((window.GMTheme && window.GMTheme.PRESETS) || []).find((x) => x.id === args.id);
+        return p ? Object.assign({ schema: 1, id: p.id, name: p.name }, p.theme) : null;
+      }
       case 'mcp_status':
         return {
           executable: '/Applications/GlassMC.app/Contents/MacOS/glassmc',
@@ -340,7 +360,8 @@
   }
 
   function applyAlpha() {
-    const a = S.config ? S.config.glassOpacity : 1;
+    const themed = window.GMTheme && window.GMTheme.isActive && window.GMTheme.isActive();
+    const a = themed ? window.GMTheme.get().alpha.glass : (S.config ? S.config.glassOpacity : 1);
     document.documentElement.style.setProperty('--glass-alpha', String(a));
     const out = $('#alpha-val');
     if (out) out.textContent = Math.round(a * 100) + '%';

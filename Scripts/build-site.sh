@@ -32,6 +32,7 @@ cp -R docs/images "$OUT/images"
 # ---- GEO 与文档
 cp docs/robots.txt docs/sitemap.xml docs/llms.txt docs/llms-full.txt "$OUT/"
 cp docs/*.md "$OUT/docs/"
+cp -R docs/themes "$OUT/themes"
 
 # ---- 体验页
 cp -R src/. "$OUT/web"/

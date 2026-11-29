@@ -1,0 +1,68 @@
+{
+  "schema": 1,
+  "mode": "dark",
+  "colors": {
+    "accent": "#5F9FD6",
+    "accent2": "#8B7FE8",
+    "accentHi": "#93C7F0",
+    "ok": "#4ADE80",
+    "warn": "#E5C07B",
+    "danger": "#F87171",
+    "shell": "#080E18",
+    "sidebar": "#040910",
+    "card": "#FFFFFF",
+    "input": "#FFFFFF",
+    "sheet": "#0F1621",
+    "text": "#EDF4FD",
+    "textDim": "#A9BCD2",
+    "textDimmer": "#7E92A9",
+    "border": "#88B4DC"
+  },
+  "alpha": {
+    "shell": 0.84,
+    "sidebar": 0.52,
+    "card": 0.062,
+    "cardHi": 0.095,
+    "input": 0.055,
+    "sheet": 0.97,
+    "border": 0.17,
+    "borderHi": 0.34,
+    "hover": 0.055,
+    "active": 0.17,
+    "glass": 1
+  },
+  "radius": {
+    "xl": 18,
+    "lg": 14,
+    "md": 10,
+    "sm": 7,
+    "shell": 14
+  },
+  "layout": {
+    "sidebarWidth": 208,
+    "titlebarHeight": 44,
+    "pagePad": 18,
+    "cardPad": 14,
+    "navHeight": 36,
+    "density": 1
+  },
+  "type": {
+    "sans": "-apple-system, BlinkMacSystemFont, \"PingFang SC\", \"Helvetica Neue\", \"Segoe UI\", \"Microsoft YaHei\", sans-serif",
+    "mono": "Menlo, \"SF Mono\", ui-monospace, \"Cascadia Mono\", \"DejaVu Sans Mono\", monospace"
+  },
+  "effects": {
+    "shadow": "0 20px 44px -26px rgba(0, 0, 0, .95)",
+    "shadowPop": "0 26px 70px -28px rgba(0, 0, 0, .85)",
+    "borderWidth": 1
+  },
+  "background": {
+    "image": "",
+    "opacity": 0.35,
+    "dim": 0,
+    "fit": "cover"
+  },
+  "overrides": [],
+  "customCss": "",
+  "name": "液态玻璃",
+  "id": "liquid-glass"
+}

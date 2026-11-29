@@ -1,0 +1,83 @@
+{
+  "version": 1,
+  "themes": [
+    {
+      "id": "liquid-glass",
+      "name": "液态玻璃",
+      "author": "GlassMC",
+      "description": "默认观感，蓝紫玻璃与柔和描边",
+      "mode": "dark",
+      "swatches": [
+        "#080E18",
+        "#5F9FD6",
+        "#8B7FE8",
+        "#EDF4FD"
+      ]
+    },
+    {
+      "id": "paper",
+      "name": "纸白",
+      "author": "GlassMC",
+      "description": "浅色、低对比，像一张干净的白纸",
+      "mode": "light",
+      "swatches": [
+        "#F7FAFE",
+        "#2F6FED",
+        "#7C5CE6",
+        "#101D33"
+      ]
+    },
+    {
+      "id": "midnight",
+      "name": "午夜",
+      "author": "GlassMC",
+      "description": "近黑底 + 青蓝强调，适合夜间",
+      "mode": "dark",
+      "swatches": [
+        "#05070B",
+        "#38BDF8",
+        "#818CF8",
+        "#E5EEF9"
+      ]
+    },
+    {
+      "id": "neon",
+      "name": "霓虹",
+      "author": "GlassMC",
+      "description": "紫粉霓虹，边界更亮",
+      "mode": "dark",
+      "swatches": [
+        "#0B0714",
+        "#F472B6",
+        "#A78BFA",
+        "#F5E9FF"
+      ]
+    },
+    {
+      "id": "forest",
+      "name": "森林",
+      "author": "GlassMC",
+      "description": "墨绿与苔藓色，安静耐看",
+      "mode": "dark",
+      "swatches": [
+        "#07110C",
+        "#4ADE80",
+        "#2DD4BF",
+        "#E8F5EC"
+      ]
+    },
+    {
+      "id": "contrast",
+      "name": "高对比",
+      "author": "GlassMC",
+      "description": "纯黑底、亮边框，优先可读性",
+      "mode": "dark",
+      "swatches": [
+        "#000000",
+        "#FFD400",
+        "#FFFFFF",
+        "#FFFFFF"
+      ]
+    }
+  ]
+}

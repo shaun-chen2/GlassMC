@@ -40,6 +40,7 @@
     { key: 'online', label: 'html.nav.group.online', ids: ['multiplayer', 'servers'] },
     { key: 'tools', label: 'html.nav.group.tools', ids: ['quick', 'diagnostics', 'tweaks', 'security'] },
     { key: 'community', label: 'html.nav.group.community', ids: ['community'] },
+    { key: 'appearance', label: 'html.nav.group.appearance', ids: ['theme'] },
     { key: 'system', label: 'html.nav.group.system', ids: ['import', 'accounts', 'settings'] },
   ];
   const NAV_COLLAPSE_KEY = 'glassmc.nav.collapsed.v1';
