@@ -1,0 +1,523 @@
+// GlassMC GTK4 原生版：界面独立，通过 glassmc --rpc 复用启动器核心。
+#include <gtk/gtk.h>
+#include <gio/gio.h>
+#include <gio/gunixinputstream.h>
+#include <gio/gunixoutputstream.h>
+#include <json-glib/json-glib.h>
+#include <stdio.h>
+#include <string.h>
+
+typedef struct {
+    GtkApplication *app;
+    GtkWidget *window;
+    GtkWidget *page_host;
+    GtkWidget *title;
+    GtkWidget *status;
+    GtkWidget *account_name;
+    GtkWidget *account_type;
+    GtkWidget *css;
+    GSubprocess *proc;
+    GOutputStream *input;
+    GDataInputStream *output;
+    GMutex lock;
+    JsonObject *boot;
+    char *selected;
+    char *theme_id;
+    char *log_text;
+} App;
+
+static void rebuild(App *a);
+static GtkWidget *card(GtkWidget *child);
+static GtkWidget *label(const char *text, int size, gboolean bold);
+
+static char *core_path(void) {
+    const char *env = g_getenv("GLASSMC_CORE");
+    if (env && *env) return g_strdup(env);
+    char *exe = g_file_read_link("/proc/self/exe", NULL);
+    if (exe) {
+        char *dir = g_path_get_dirname(exe);
+        char *p = g_build_filename(dir, "glassmc-core", NULL);
+        g_free(dir); g_free(exe);
+        if (g_file_test(p, G_FILE_TEST_IS_EXECUTABLE)) return p;
+        g_free(p);
+    }
+    return g_strdup("glassmc");
+}
+
+static gboolean rpc_start(App *a) {
+    char *core = core_path();
+    char *argv[] = { core, "--rpc", NULL };
+    GError *err = NULL;
+    int in_fd = -1, out_fd = -1;
+    a->proc = g_subprocess_newv((const gchar * const *)argv,
+        G_SUBPROCESS_FLAGS_STDIN_PIPE | G_SUBPROCESS_FLAGS_STDOUT_PIPE |
+        G_SUBPROCESS_FLAGS_STDERR_SILENCE, &err);
+    g_free(core);
+    if (!a->proc) {
+        g_printerr("启动核心失败：%s\n", err ? err->message : "unknown");
+        if (err) g_error_free(err);
+        return FALSE;
+    }
+    GInputStream *in = g_subprocess_get_stdout_pipe(a->proc);
+    GOutputStream *out = g_subprocess_get_stdin_pipe(a->proc);
+    a->input = out;
+    a->output = g_data_input_stream_new(in);
+    (void)in_fd; (void)out_fd;
+    return TRUE;
+}
+
+static JsonObject *rpc_call(App *a, const char *method, const char *params) {
+    if (!a->input || !a->output) return NULL;
+    static int next_id = 1;
+    int id = next_id++;
+    char *req = g_strdup_printf(
+        "{\"jsonrpc\":\"2.0\",\"id\":%d,\"method\":\"%s\",\"params\":%s}\n",
+        id, method, (params && *params) ? params : "{}");
+    g_mutex_lock(&a->lock);
+    gsize written = 0;
+    GError *err = NULL;
+    gboolean ok = g_output_stream_write_all(a->input, req, strlen(req), &written, NULL, &err);
+    g_free(req);
+    if (!ok) {
+        g_printerr("RPC 写入失败：%s\n", err ? err->message : "unknown");
+        if (err) g_error_free(err);
+        g_mutex_unlock(&a->lock);
+        return NULL;
+    }
+    JsonObject *result = NULL;
+    while (TRUE) {
+        gsize len = 0;
+        char *line = g_data_input_stream_read_line(a->output, &len, NULL, &err);
+        if (!line) break;
+        JsonParser *p = json_parser_new();
+        if (json_parser_load_from_data(p, line, len, NULL)) {
+            JsonNode *root = json_parser_get_root(p);
+            if (root && JSON_NODE_HOLDS_OBJECT(root)) {
+                JsonObject *obj = json_node_get_object(root);
+                if (json_object_has_member(obj, "id") &&
+                    json_object_get_int_member(obj, "id") == id) {
+                    if (json_object_has_member(obj, "error")) {
+                        JsonObject *e = json_object_get_object_member(obj, "error");
+                        g_printerr("RPC 错误：%s\n", e ? json_object_get_string_member(e, "message") : "unknown");
+                    } else if (json_object_has_member(obj, "result")) {
+                        JsonNode *node = json_object_get_member(obj, "result");
+                        if (node && JSON_NODE_HOLDS_OBJECT(node))
+                            result = json_object_ref(json_node_get_object(node));
+                    }
+                    g_object_unref(p);
+                    g_free(line);
+                    break;
+                }
+            }
+        }
+        g_object_unref(p);
+        g_free(line);
+    }
+    if (err) g_error_free(err);
+    g_mutex_unlock(&a->lock);
+    return result;
+}
+
+static const char *jstr(JsonObject *o, const char *key) {
+    if (!o || !json_object_has_member(o, key)) return "";
+    JsonNode *n = json_object_get_member(o, key);
+    return (n && JSON_NODE_HOLDS_VALUE(n) && json_node_get_value_type(n) == G_TYPE_STRING)
+        ? json_node_get_string(n) : "";
+}
+static int jint(JsonObject *o, const char *key) {
+    if (!o || !json_object_has_member(o, key)) return 0;
+    return (int)json_object_get_int_member(o, key);
+}
+static gboolean jbool(JsonObject *o, const char *key) {
+    return o && json_object_has_member(o, key) && json_object_get_boolean_member(o, key);
+}
+
+static GtkWidget *label(const char *text, int size, gboolean bold) {
+    GtkWidget *l = gtk_label_new(text);
+    gtk_label_set_xalign(GTK_LABEL(l), 0);
+    gtk_widget_set_halign(l, GTK_ALIGN_START);
+    char css[128];
+    g_snprintf(css, sizeof(css), "label{font-size:%dpx;%s}", size, bold ? "font-weight:600;" : "");
+    gtk_widget_set_name(l, "lbl");
+    // 用 Pango 属性实现字号/粗细，避免为每个 label 建 provider
+    PangoAttrList *attrs = pango_attr_list_new();
+    pango_attr_list_insert(attrs, pango_attr_size_new(size * PANGO_SCALE));
+    if (bold) pango_attr_list_insert(attrs, pango_attr_weight_new(PANGO_WEIGHT_SEMIBOLD));
+    gtk_label_set_attributes(GTK_LABEL(l), attrs);
+    pango_attr_list_unref(attrs);
+    (void)css;
+    return l;
+}
+
+static GtkWidget *card(GtkWidget *child) {
+    GtkWidget *box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 6);
+    gtk_widget_add_css_class(box, "card");
+    gtk_box_append(GTK_BOX(box), child);
+    gtk_widget_set_hexpand(box, TRUE);
+    return box;
+}
+
+static void clear_box(GtkWidget *box) {
+    GtkWidget *child = gtk_widget_get_first_child(box);
+    while (child) {
+        GtkWidget *next = gtk_widget_get_next_sibling(child);
+        gtk_box_remove(GTK_BOX(box), child);
+        child = next;
+    }
+}
+
+static void on_launch(GtkButton *b, gpointer data);
+static void on_add_account(GtkButton *b, gpointer data);
+static void on_theme(GtkButton *b, gpointer data);
+static void on_select_version(GtkButton *b, gpointer data);
+static void on_switch_account(GtkButton *b, gpointer data);
+
+static void refresh_boot(App *a) {
+    JsonObject *r = rpc_call(a, "bootstrap", "{}");
+    if (!r) return;
+    if (a->boot) json_object_unref(a->boot);
+    a->boot = r;
+}
+
+static void build_home(App *a) {
+    JsonObject *b = a->boot;
+    if (!b) return;
+    GtkWidget *hero = gtk_box_new(GTK_ORIENTATION_VERTICAL, 6);
+    gtk_box_append(GTK_BOX(hero), label("READY TO LAUNCH", 10, TRUE));
+    gtk_box_append(GTK_BOX(hero), label((a->selected && *a->selected) ? a->selected : "选一个版本开始", 28, TRUE));
+    JsonArray *arr = json_object_get_array_member(b, "installed");
+    if (arr) {
+        for (guint i = 0; i < json_array_get_length(arr); i++) {
+            JsonObject *v = json_array_get_object_element(arr, i);
+            if (v && g_strcmp0(jstr(v, "id"), a->selected) == 0) {
+                char *line = g_strdup_printf("%s · %d 个模组", jstr(v, "loader"), jint(v, "mods"));
+                gtk_box_append(GTK_BOX(hero), label(line, 11, FALSE));
+                g_free(line);
+            }
+        }
+    }
+    GtkWidget *launch = gtk_button_new_with_label("启动游戏");
+    gtk_widget_add_css_class(launch, "accent");
+    g_signal_connect(launch, "clicked", G_CALLBACK(on_launch), a);
+    gtk_box_append(GTK_BOX(hero), launch);
+    gtk_box_append(GTK_BOX(a->page_host), card(hero));
+
+    GtkWidget *stats = gtk_grid_new();
+    gtk_grid_set_column_spacing(GTK_GRID(stats), 12);
+    gtk_widget_set_hexpand(stats, TRUE);
+    JsonArray *inst = json_object_get_array_member(b, "installed");
+    JsonArray *java = json_object_get_array_member(b, "java");
+    int mods = 0;
+    for (guint i = 0; inst && i < json_array_get_length(inst); i++) {
+        JsonObject *v = json_array_get_object_element(inst, i);
+        if (v) mods += jint(v, "mods");
+    }
+    const char *vals[4][2] = {
+        { "", "已装版本" }, { "", "模组总数" }, { "", "可用 Java" }, { "", "分配内存" }
+    };
+    char *s0 = g_strdup_printf("%u", inst ? json_array_get_length(inst) : 0);
+    char *s1 = g_strdup_printf("%d", mods);
+    char *s2 = g_strdup_printf("%u", java ? json_array_get_length(java) : 0);
+    const char *nums[4] = { s0, s1, s2, "—" };
+    for (int i = 0; i < 4; i++) {
+        GtkWidget *box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 2);
+        gtk_box_append(GTK_BOX(box), label(nums[i], 23, TRUE));
+        gtk_box_append(GTK_BOX(box), label(vals[i][1], 11, FALSE));
+        GtkWidget *w = card(box);
+        gtk_widget_set_hexpand(w, TRUE);
+        gtk_grid_attach(GTK_GRID(stats), w, i, 0, 1, 1);
+    }
+    gtk_box_append(GTK_BOX(a->page_host), stats);
+    g_free(s0); g_free(s1); g_free(s2);
+
+    GtkWidget *logbox = gtk_box_new(GTK_ORIENTATION_VERTICAL, 6);
+    gtk_box_append(GTK_BOX(logbox), label("启动日志 · game-latest.log", 12, TRUE));
+    GtkWidget *tv = gtk_text_view_new();
+    gtk_text_view_set_editable(GTK_TEXT_VIEW(tv), FALSE);
+    gtk_text_view_set_monospace(GTK_TEXT_VIEW(tv), TRUE);
+    GtkTextBuffer *buf = gtk_text_view_get_buffer(GTK_TEXT_VIEW(tv));
+    gtk_text_buffer_set_text(buf, (a->log_text && *a->log_text) ? a->log_text : "还没有启动日志。", -1);
+    GtkWidget *scroll = gtk_scrolled_window_new();
+    gtk_scrolled_window_set_child(GTK_SCROLLED_WINDOW(scroll), tv);
+    gtk_widget_set_size_request(scroll, -1, 170);
+    gtk_box_append(GTK_BOX(logbox), scroll);
+    gtk_box_append(GTK_BOX(a->page_host), card(logbox));
+}
+
+static void build_versions(App *a) {
+    JsonArray *arr = a->boot ? json_object_get_array_member(a->boot, "installed") : NULL;
+    if (!arr || json_array_get_length(arr) == 0) {
+        gtk_box_append(GTK_BOX(a->page_host), card(label("还没有安装任何版本。", 12, FALSE)));
+        return;
+    }
+    for (guint i = 0; i < json_array_get_length(arr); i++) {
+        JsonObject *v = json_array_get_object_element(arr, i);
+        GtkWidget *row = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 10);
+        GtkWidget *info = gtk_box_new(GTK_ORIENTATION_VERTICAL, 2);
+        gtk_box_append(GTK_BOX(info), label(jstr(v, "id"), 13, TRUE));
+        char *line = g_strdup_printf("%s · %d 模组 · %s", jstr(v, "loader"), jint(v, "mods"), jbool(v, "isolated") ? "隔离实例" : "共享目录");
+        gtk_box_append(GTK_BOX(info), label(line, 10, FALSE));
+        g_free(line);
+        gtk_widget_set_hexpand(info, TRUE);
+        gtk_box_append(GTK_BOX(row), info);
+        GtkWidget *btn = gtk_button_new_with_label(g_strcmp0(jstr(v, "id"), a->selected) == 0 ? "已选择" : "选择");
+        g_object_set_data_full(G_OBJECT(btn), "vid", g_strdup(jstr(v, "id")), g_free);
+        g_signal_connect(btn, "clicked", G_CALLBACK(on_select_version), a);
+        gtk_box_append(GTK_BOX(row), btn);
+        gtk_box_append(GTK_BOX(a->page_host), card(row));
+    }
+}
+
+static void build_accounts(App *a) {
+    GtkWidget *addrow = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
+    GtkWidget *entry = gtk_entry_new();
+    gtk_entry_set_placeholder_text(GTK_ENTRY(entry), "玩家名");
+    g_object_set_data(G_OBJECT(entry), "app", a);
+    gtk_widget_set_size_request(entry, 200, -1);
+    g_object_set_data(G_OBJECT(addrow), "entry", entry);
+    GtkWidget *add = gtk_button_new_with_label("添加离线账号");
+    g_signal_connect(add, "clicked", G_CALLBACK(on_add_account), a);
+    gtk_box_append(GTK_BOX(addrow), entry);
+    gtk_box_append(GTK_BOX(addrow), add);
+    gtk_box_append(GTK_BOX(a->page_host), card(addrow));
+
+    JsonArray *arr = a->boot ? json_object_get_array_member(a->boot, "accounts") : NULL;
+    for (guint i = 0; arr && i < json_array_get_length(arr); i++) {
+        JsonObject *acc = json_array_get_object_element(arr, i);
+        GtkWidget *row = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 10);
+        GtkWidget *info = gtk_box_new(GTK_ORIENTATION_VERTICAL, 2);
+        gtk_box_append(GTK_BOX(info), label(jstr(acc, "username"), 13, TRUE));
+        gtk_box_append(GTK_BOX(info), label(g_strcmp0(jstr(acc, "type"), "offline") == 0 ? "离线" : jstr(acc, "type"), 10, FALSE));
+        gtk_widget_set_hexpand(info, TRUE);
+        gtk_box_append(GTK_BOX(row), info);
+        GtkWidget *btn = gtk_button_new_with_label("切换");
+        g_object_set_data_full(G_OBJECT(btn), "aid", g_strdup(jstr(acc, "id")), g_free);
+        g_signal_connect(btn, "clicked", G_CALLBACK(on_switch_account), a);
+        gtk_box_append(GTK_BOX(row), btn);
+        gtk_box_append(GTK_BOX(a->page_host), card(row));
+    }
+}
+
+static void build_settings(App *a) {
+    JsonObject *b = a->boot;
+    GtkWidget *info = gtk_box_new(GTK_ORIENTATION_VERTICAL, 4);
+    gtk_box_append(GTK_BOX(info), label("运行环境", 12, TRUE));
+    char *line = g_strdup_printf("平台：%s · %s", jstr(b, "platform"), jstr(b, "arch"));
+    gtk_box_append(GTK_BOX(info), label(line, 11, FALSE));
+    g_free(line);
+    line = g_strdup_printf("数据目录：%s", jstr(b, "dataRoot"));
+    gtk_box_append(GTK_BOX(info), label(line, 10, FALSE));
+    g_free(line);
+    gtk_box_append(GTK_BOX(a->page_host), card(info));
+}
+
+static void build_theme(App *a) {
+    gtk_box_append(GTK_BOX(a->page_host), card(label("首期先接主题预设；完整主题工作室后续接入。", 11, FALSE)));
+    GtkWidget *row = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
+    const char *presets[][3] = {
+        {"liquid-glass", "液态玻璃", "#5F9FD6"}, {"paper", "纸白", "#2F6FED"},
+        {"midnight", "午夜", "#38BDF8"}, {"neon", "霓虹", "#F472B6"},
+        {"forest", "森林", "#4ADE80"}, {"contrast", "高对比", "#FFD400"}
+    };
+    for (int i = 0; i < 6; i++) {
+        GtkWidget *b = gtk_button_new_with_label(presets[i][1]);
+        g_object_set_data_full(G_OBJECT(b), "tid", g_strdup(presets[i][0]), g_free);
+        g_object_set_data_full(G_OBJECT(b), "tname", g_strdup(presets[i][1]), g_free);
+        g_signal_connect(b, "clicked", G_CALLBACK(on_theme), a);
+        gtk_box_append(GTK_BOX(row), b);
+    }
+    gtk_box_append(GTK_BOX(a->page_host), card(row));
+}
+
+static void rebuild(App *a) {
+    if (!a->boot) return;
+    clear_box(a->page_host);
+    const char *page = g_object_get_data(G_OBJECT(a->page_host), "page");
+    if (!page) page = "home";
+    if (g_strcmp0(page, "versions") == 0) build_versions(a);
+    else if (g_strcmp0(page, "accounts") == 0) build_accounts(a);
+    else if (g_strcmp0(page, "settings") == 0) build_settings(a);
+    else if (g_strcmp0(page, "theme") == 0) build_theme(a);
+    else build_home(a);
+
+    JsonObject *acc = a->boot ? json_object_get_object_member(a->boot, "activeAccount") : NULL;
+    gtk_label_set_text(GTK_LABEL(a->account_name), acc ? jstr(acc, "username") : "—");
+    gtk_label_set_text(GTK_LABEL(a->account_type), acc ? (g_strcmp0(jstr(acc, "type"), "offline") == 0 ? "离线账号" : jstr(acc, "type")) : "—");
+}
+
+static void on_nav(GtkButton *b, gpointer data) {
+    App *a = data;
+    const char *page = g_object_get_data(G_OBJECT(b), "page");
+    g_object_set_data_full(G_OBJECT(a->page_host), "page", g_strdup(page), g_free);
+    gtk_label_set_text(GTK_LABEL(a->title), page);
+    rebuild(a);
+}
+
+static void on_launch(GtkButton *b, gpointer data) {
+    App *a = data;
+    if (!a->selected) return;
+    char *params = g_strdup_printf("{\"versionId\":\"%s\"}", a->selected);
+    JsonObject *r = rpc_call(a, "launch", params);
+    g_free(params);
+    if (r) {
+        char *msg = g_strdup_printf("已启动 %s（PID %d）", a->selected, jint(r, "pid"));
+        gtk_label_set_text(GTK_LABEL(a->status), msg);
+        g_free(msg);
+        json_object_unref(r);
+    } else {
+        gtk_label_set_text(GTK_LABEL(a->status), "启动失败，请查看日志");
+    }
+}
+
+static void on_select_version(GtkButton *b, gpointer data) {
+    App *a = data;
+    char *id = g_object_get_data(G_OBJECT(b), "vid");
+    if (!id) return;
+    g_free(a->selected); a->selected = g_strdup(id);
+    char *params = g_strdup_printf("{\"patch\":{\"lastVersion\":\"%s\"}}", id);
+    JsonObject *r = rpc_call(a, "save_config", params);
+    if (r) json_object_unref(r);
+    g_free(params);
+    rebuild(a);
+}
+
+static void on_add_account(GtkButton *b, gpointer data) {
+    App *a = data;
+    GtkWidget *row = gtk_widget_get_parent(GTK_WIDGET(b));
+    GtkWidget *entry = g_object_get_data(G_OBJECT(row), "entry");
+    const char *name = entry ? gtk_editable_get_text(GTK_EDITABLE(entry)) : "";
+    if (!name || !*name) return;
+    char *params = g_strdup_printf("{\"name\":\"%s\"}", name);
+    JsonObject *r = rpc_call(a, "add_offline_account", params);
+    g_free(params);
+    if (r) json_object_unref(r);
+    refresh_boot(a);
+    rebuild(a);
+}
+
+static void on_switch_account(GtkButton *b, gpointer data) {
+    App *a = data;
+    char *id = g_object_get_data(G_OBJECT(b), "aid");
+    if (!id) return;
+    char *params = g_strdup_printf("{\"id\":\"%s\"}", id);
+    JsonObject *r = rpc_call(a, "set_active_account", params);
+    if (r) json_object_unref(r);
+    g_free(params);
+    refresh_boot(a);
+    rebuild(a);
+}
+
+static void on_theme(GtkButton *b, gpointer data) {
+    App *a = data;
+    const char *id = g_object_get_data(G_OBJECT(b), "tid");
+    const char *name = g_object_get_data(G_OBJECT(b), "tname");
+    if (!id) return;
+    g_free(a->theme_id); a->theme_id = g_strdup(id);
+    char *params = g_strdup_printf(
+        "{\"theme\":{\"schema\":1,\"id\":\"%s\",\"name\":\"%s\",\"mode\":\"dark\","
+        "\"colors\":{\"accent\":\"#5F9FD6\",\"accent2\":\"#8B7FE8\",\"accentHi\":\"#93C7F0\","
+        "\"shell\":\"#080E18\",\"sidebar\":\"#040910\",\"text\":\"#EDF4FD\","
+        "\"card\":\"#FFFFFF\",\"input\":\"#FFFFFF\",\"sheet\":\"#0F1621\",\"border\":\"#88B4DC\"},"
+        "\"overrides\":[],\"customCss\":\"\"}}", id, name);
+    JsonObject *r = rpc_call(a, "theme_save", params);
+    if (r) json_object_unref(r);
+    g_free(params);
+    char *msg = g_strdup_printf("已套用主题 %s", name);
+    gtk_label_set_text(GTK_LABEL(a->status), msg);
+    g_free(msg);
+}
+
+static void build_sidebar(App *a, GtkWidget *root) {
+    GtkWidget *side = gtk_box_new(GTK_ORIENTATION_VERTICAL, 4);
+    gtk_widget_set_size_request(side, 208, -1);
+    gtk_widget_add_css_class(side, "sidebar");
+    GtkWidget *brand = label("GlassMC\nNative · GTK4", 14, TRUE);
+    gtk_widget_set_margin_top(brand, 14);
+    gtk_widget_set_margin_start(brand, 12);
+    gtk_box_append(GTK_BOX(side), brand);
+    const char *items[][2] = {{"首页", "home"}, {"版本", "versions"}, {"账号", "accounts"}, {"设置", "settings"}, {"外观", "theme"}};
+    for (int i = 0; i < 5; i++) {
+        GtkWidget *b = gtk_button_new_with_label(items[i][0]);
+        gtk_widget_set_halign(b, GTK_ALIGN_FILL);
+        gtk_widget_add_css_class(b, "nav");
+        g_object_set_data_full(G_OBJECT(b), "page", g_strdup(items[i][1]), g_free);
+        g_signal_connect(b, "clicked", G_CALLBACK(on_nav), a);
+        gtk_box_append(GTK_BOX(side), b);
+    }
+    GtkWidget *spacer = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
+    gtk_widget_set_vexpand(spacer, TRUE);
+    gtk_box_append(GTK_BOX(side), spacer);
+    GtkWidget *acct = gtk_box_new(GTK_ORIENTATION_VERTICAL, 2);
+    gtk_widget_add_css_class(acct, "card");
+    gtk_widget_set_margin_start(acct, 10); gtk_widget_set_margin_end(acct, 10); gtk_widget_set_margin_bottom(acct, 12);
+    a->account_name = label("—", 12, TRUE);
+    a->account_type = label("—", 10, FALSE);
+    gtk_box_append(GTK_BOX(acct), a->account_name);
+    gtk_box_append(GTK_BOX(acct), a->account_type);
+    gtk_box_append(GTK_BOX(side), acct);
+    gtk_box_append(GTK_BOX(root), side);
+}
+
+static void activate(GtkApplication *app, gpointer data) {
+    App *a = data;
+    a->window = gtk_application_window_new(app);
+    gtk_window_set_title(GTK_WINDOW(a->window), "GlassMC · GTK4");
+    gtk_window_set_default_size(GTK_WINDOW(a->window), 1180, 780);
+    GtkWidget *root = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 0);
+    gtk_window_set_child(GTK_WINDOW(a->window), root);
+    build_sidebar(a, root);
+
+    GtkWidget *content = gtk_box_new(GTK_ORIENTATION_VERTICAL, 10);
+    gtk_widget_set_hexpand(content, TRUE);
+    gtk_widget_set_margin_start(content, 22); gtk_widget_set_margin_end(content, 22);
+    gtk_widget_set_margin_top(content, 18);
+    a->title = label("首页", 21, TRUE);
+    a->status = label("正在连接核心…", 11, FALSE);
+    gtk_box_append(GTK_BOX(content), a->title);
+    gtk_box_append(GTK_BOX(content), a->status);
+    a->page_host = gtk_box_new(GTK_ORIENTATION_VERTICAL, 14);
+    GtkWidget *scroll = gtk_scrolled_window_new();
+    gtk_scrolled_window_set_child(GTK_SCROLLED_WINDOW(scroll), a->page_host);
+    gtk_widget_set_vexpand(scroll, TRUE);
+    gtk_box_append(GTK_BOX(content), scroll);
+    gtk_box_append(GTK_BOX(root), content);
+
+    GtkCssProvider *provider = gtk_css_provider_new();
+    gtk_css_provider_load_from_data(provider,
+        "window{background:#080e18;color:#edf4fd;}"
+        ".sidebar{background:rgba(4,9,16,.55);border-right:1px solid rgba(136,180,220,.16);}"
+        ".card{background:rgba(255,255,255,.06);border:1px solid rgba(136,180,220,.18);border-radius:14px;padding:14px;}"
+        ".nav{background:transparent;border:0;border-radius:8px;padding:7px 9px;}"
+        ".nav:hover{background:rgba(255,255,255,.06);}"
+        ".accent{background:#5F9FD6;color:white;border:0;border-radius:9px;padding:8px 14px;}"
+        "button{border-radius:8px;}",
+        -1);
+    gtk_style_context_add_provider_for_display(gdk_display_get_default(), GTK_STYLE_PROVIDER(provider), GTK_STYLE_PROVIDER_PRIORITY_APPLICATION);
+    g_object_unref(provider);
+
+    g_object_set_data(G_OBJECT(a->page_host), "page", "home");
+    refresh_boot(a);
+    if (!a->boot) gtk_label_set_text(GTK_LABEL(a->status), "核心连接失败");
+    else {
+        JsonObject *cfg = json_object_get_object_member(a->boot, "config");
+        const char *last = cfg ? jstr(cfg, "lastVersion") : "";
+        JsonArray *inst = json_object_get_array_member(a->boot, "installed");
+        if (last && *last) a->selected = g_strdup(last);
+        else if (inst && json_array_get_length(inst) > 0) a->selected = g_strdup(jstr(json_array_get_object_element(inst, 0), "id"));
+        gtk_label_set_text(GTK_LABEL(a->status), "核心已连接");
+        rebuild(a);
+    }
+    gtk_window_present(GTK_WINDOW(a->window));
+}
+
+int main(int argc, char **argv) {
+    App a = {0};
+    g_mutex_init(&a.lock);
+    if (!rpc_start(&a)) return 1;
+    GtkApplication *app = gtk_application_new("com.glassmc.launcher.gtk", G_APPLICATION_DEFAULT_FLAGS);
+    a.app = app;
+    g_signal_connect(app, "activate", G_CALLBACK(activate), &a);
+    int status = g_application_run(G_APPLICATION(app), argc, argv);
+    g_object_unref(app);
+    return status;
+}

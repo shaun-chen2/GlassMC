@@ -69,3 +69,23 @@ jobs:
           name: GlassMC-winui-x64
           path: native/windows-winui/build/
           if-no-files-found: error
+
+  gtk4-x64:
+    name: GTK4 (Linux x64)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Install GTK4
+        run: sudo apt-get update && sudo apt-get install -y libgtk-4-dev libjson-glib-dev
+      - name: Build GTK app
+        run: ./native/linux-gtk/build.sh
+      - name: Verify outputs
+        run: |
+          test -x native/linux-gtk/build/GlassMC-linux/GlassMC
+          test -x native/linux-gtk/build/GlassMC-linux/glassmc-core
+      - uses: actions/upload-artifact@v4
+        with:
+          name: GlassMC-gtk-x64
+          path: native/linux-gtk/build/GlassMC-linux/
+          if-no-files-found: error
