@@ -24,9 +24,23 @@ typedef struct {
     char *selected;
     char *theme_id;
     char *log_text;
+    GtkCssProvider *css_provider;
+    GtkWidget *sidebar_widget;
+    GtkWidget *theme_json;
+    char *accent;
+    char *shell;
+    char *sidebar;
+    char *text;
+    char *border;
+    double alpha_shell;
+    double alpha_sidebar;
+    double alpha_card;
+    double sidebar_w;
+    double radius;
 } App;
 
 static void rebuild(App *a);
+static char *theme_json_string(App *a);
 static GtkWidget *card(GtkWidget *child);
 static GtkWidget *label(const char *text, int size, gboolean bold);
 
@@ -149,6 +163,39 @@ static GtkWidget *label(const char *text, int size, gboolean bold) {
     return l;
 }
 
+static void theme_defaults(App *a) {
+    g_free(a->accent); g_free(a->shell); g_free(a->sidebar); g_free(a->text); g_free(a->border);
+    a->accent = g_strdup("#5F9FD6");
+    a->shell = g_strdup("#080E18");
+    a->sidebar = g_strdup("#040910");
+    a->text = g_strdup("#EDF4FD");
+    a->border = g_strdup("#88B4DC");
+    a->alpha_shell = 0.84;
+    a->alpha_sidebar = 0.52;
+    a->alpha_card = 0.062;
+    a->sidebar_w = 208;
+    a->radius = 14;
+    g_free(a->theme_id); a->theme_id = g_strdup("liquid-glass");
+}
+
+static void apply_css(App *a) {
+    if (!a->css_provider) return;
+    char *css = g_strdup_printf(
+        "window{background:%s;color:%s;}"
+        ".sidebar{background:alpha(%s,%.2f);border-right:1px solid alpha(%s,.25);}"
+        ".card{background:alpha(%s,%.2f);border:1px solid alpha(%s,.22);border-radius:%.0fpx;padding:14px;}"
+        ".nav{background:transparent;border:0;border-radius:8px;padding:7px 9px;}"
+        ".nav:hover{background:alpha(%s,.08);}"
+        ".accent{background:%s;color:white;border:0;border-radius:9px;padding:8px 14px;}"
+        "button{border-radius:8px;}",
+        a->shell, a->text, a->sidebar, a->alpha_sidebar, a->border,
+        a->text, a->alpha_card, a->border, a->radius,
+        a->text, a->accent);
+    gtk_css_provider_load_from_data(a->css_provider, css, -1);
+    g_free(css);
+    if (a->sidebar_widget) gtk_widget_set_size_request(a->sidebar_widget, (int)a->sidebar_w, -1);
+}
+
 static GtkWidget *card(GtkWidget *child) {
     GtkWidget *box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 6);
     gtk_widget_add_css_class(box, "card");
@@ -177,6 +224,32 @@ static void refresh_boot(App *a) {
     if (!r) return;
     if (a->boot) json_object_unref(a->boot);
     a->boot = r;
+    theme_defaults(a);
+    if (json_object_has_member(r, "theme")) {
+        JsonObject *t = json_object_get_object_member(r, "theme");
+        if (t) {
+            const char *id = jstr(t, "id");
+            if (*id) { g_free(a->theme_id); a->theme_id = g_strdup(id); }
+            JsonObject *c = json_object_has_member(t, "colors") ? json_object_get_object_member(t, "colors") : NULL;
+            JsonObject *al = json_object_has_member(t, "alpha") ? json_object_get_object_member(t, "alpha") : NULL;
+            JsonObject *lay = json_object_has_member(t, "layout") ? json_object_get_object_member(t, "layout") : NULL;
+            JsonObject *rad = json_object_has_member(t, "radius") ? json_object_get_object_member(t, "radius") : NULL;
+            if (c) {
+                const char *v;
+                if (*(v = jstr(c, "accent"))) { g_free(a->accent); a->accent = g_strdup(v); }
+                if (*(v = jstr(c, "shell"))) { g_free(a->shell); a->shell = g_strdup(v); }
+                if (*(v = jstr(c, "sidebar"))) { g_free(a->sidebar); a->sidebar = g_strdup(v); }
+                if (*(v = jstr(c, "text"))) { g_free(a->text); a->text = g_strdup(v); }
+                if (*(v = jstr(c, "border"))) { g_free(a->border); a->border = g_strdup(v); }
+            }
+            if (al && json_object_has_member(al, "shell")) a->alpha_shell = json_object_get_double_member(al, "shell");
+            if (al && json_object_has_member(al, "sidebar")) a->alpha_sidebar = json_object_get_double_member(al, "sidebar");
+            if (al && json_object_has_member(al, "card")) a->alpha_card = json_object_get_double_member(al, "card");
+            if (lay && json_object_has_member(lay, "sidebarWidth")) a->sidebar_w = json_object_get_double_member(lay, "sidebarWidth");
+            if (rad && json_object_has_member(rad, "lg")) a->radius = json_object_get_double_member(rad, "lg");
+        }
+    }
+    apply_css(a);
 }
 
 static void build_home(App *a) {
@@ -311,22 +384,182 @@ static void build_settings(App *a) {
     gtk_box_append(GTK_BOX(a->page_host), card(info));
 }
 
-static void build_theme(App *a) {
-    gtk_box_append(GTK_BOX(a->page_host), card(label("首期先接主题预设；完整主题工作室后续接入。", 11, FALSE)));
+static char *theme_json_string(App *a) {
+    return g_strdup_printf(
+        "{\"schema\":1,\"id\":\"%s\",\"name\":\"%s\",\"mode\":\"dark\","
+        "\"colors\":{\"accent\":\"%s\",\"accent2\":\"%s\",\"accentHi\":\"%s\","
+        "\"shell\":\"%s\",\"sidebar\":\"%s\",\"card\":\"#FFFFFF\",\"input\":\"#FFFFFF\","
+        "\"sheet\":\"%s\",\"text\":\"%s\",\"textDim\":\"%s\",\"textDimmer\":\"%s\",\"border\":\"%s\"},"
+        "\"alpha\":{\"shell\":%.2f,\"sidebar\":%.2f,\"card\":%.2f,\"glass\":1},"
+        "\"radius\":{\"xl\":18,\"lg\":%.0f,\"md\":10,\"sm\":7,\"shell\":14},"
+        "\"layout\":{\"sidebarWidth\":%.0f,\"titlebarHeight\":44,\"pagePad\":18,\"cardPad\":14,\"navHeight\":36,\"density\":1},"
+        "\"overrides\":[],\"customCss\":\"\"}",
+        a->theme_id ? a->theme_id : "liquid-glass", "自定义",
+        a->accent, a->accent, a->accent, a->shell, a->sidebar, a->shell,
+        a->text, a->text, a->text, a->border,
+        a->alpha_shell, a->alpha_sidebar, a->alpha_card, a->radius, a->sidebar_w);
+}
+
+static void on_theme_color(GtkColorButton *btn, gpointer data) {
+    App *a = data;
+    const char *key = g_object_get_data(G_OBJECT(btn), "key");
+    GdkRGBA rgba;
+    gtk_color_button_get_rgba(btn, &rgba);
+    char hex[8];
+    g_snprintf(hex, sizeof(hex), "#%02X%02X%02X", (int)(rgba.red * 255), (int)(rgba.green * 255), (int)(rgba.blue * 255));
+    if (g_strcmp0(key, "accent") == 0) { g_free(a->accent); a->accent = g_strdup(hex); }
+    else if (g_strcmp0(key, "shell") == 0) { g_free(a->shell); a->shell = g_strdup(hex); }
+    else if (g_strcmp0(key, "sidebar") == 0) { g_free(a->sidebar); a->sidebar = g_strdup(hex); }
+    else if (g_strcmp0(key, "text") == 0) { g_free(a->text); a->text = g_strdup(hex); }
+    else if (g_strcmp0(key, "border") == 0) { g_free(a->border); a->border = g_strdup(hex); }
+    apply_css(a);
+}
+
+static void on_theme_scale(GtkRange *range, gpointer data) {
+    App *a = data;
+    const char *key = g_object_get_data(G_OBJECT(range), "key");
+    double v = gtk_range_get_value(range);
+    if (g_strcmp0(key, "alpha_shell") == 0) a->alpha_shell = v;
+    else if (g_strcmp0(key, "alpha_sidebar") == 0) a->alpha_sidebar = v;
+    else if (g_strcmp0(key, "alpha_card") == 0) a->alpha_card = v;
+    else if (g_strcmp0(key, "sidebar_w") == 0) { a->sidebar_w = v; if (a->sidebar_widget) gtk_widget_set_size_request(a->sidebar_widget, (int)v, -1); }
+    else if (g_strcmp0(key, "radius") == 0) a->radius = v;
+    apply_css(a);
+}
+
+static void on_theme_save(GtkButton *btn, gpointer data) {
+    App *a = data;
+    char *inner = theme_json_string(a);
+    char *params = g_strdup_printf("{\"theme\":%s}", inner);
+    JsonObject *r = rpc_call(a, "theme_save", params);
+    if (r) json_object_unref(r);
+    g_free(inner); g_free(params);
+    gtk_label_set_text(GTK_LABEL(a->status), "主题已保存到共享 theme.json");
+}
+
+static void on_theme_export(GtkButton *btn, gpointer data) {
+    App *a = data;
+    char *inner = theme_json_string(a);
+    if (a->theme_json) {
+        GtkTextBuffer *buf = gtk_text_view_get_buffer(GTK_TEXT_VIEW(a->theme_json));
+        gtk_text_buffer_set_text(buf, inner, -1);
+    }
+    g_free(inner);
+}
+
+static void on_theme_import(GtkButton *btn, gpointer data) {
+    App *a = data;
+    if (!a->theme_json) return;
+    GtkTextBuffer *buf = gtk_text_view_get_buffer(GTK_TEXT_VIEW(a->theme_json));
+    GtkTextIter start, end;
+    gtk_text_buffer_get_bounds(buf, &start, &end);
+    char *text = gtk_text_buffer_get_text(buf, &start, &end, FALSE);
+    JsonParser *p = json_parser_new();
+    if (json_parser_load_from_data(p, text, -1, NULL)) {
+        JsonNode *root = json_parser_get_root(p);
+        if (root && JSON_NODE_HOLDS_OBJECT(root)) {
+            JsonObject *t = json_node_get_object(root);
+            JsonObject *c = json_object_has_member(t, "colors") ? json_object_get_object_member(t, "colors") : NULL;
+            JsonObject *al = json_object_has_member(t, "alpha") ? json_object_get_object_member(t, "alpha") : NULL;
+            JsonObject *lay = json_object_has_member(t, "layout") ? json_object_get_object_member(t, "layout") : NULL;
+            const char *v;
+            if (c) {
+                if (*(v = jstr(c, "accent"))) { g_free(a->accent); a->accent = g_strdup(v); }
+                if (*(v = jstr(c, "shell"))) { g_free(a->shell); a->shell = g_strdup(v); }
+                if (*(v = jstr(c, "sidebar"))) { g_free(a->sidebar); a->sidebar = g_strdup(v); }
+                if (*(v = jstr(c, "text"))) { g_free(a->text); a->text = g_strdup(v); }
+                if (*(v = jstr(c, "border"))) { g_free(a->border); a->border = g_strdup(v); }
+            }
+            if (al && json_object_has_member(al, "shell")) a->alpha_shell = json_object_get_double_member(al, "shell");
+            if (al && json_object_has_member(al, "sidebar")) a->alpha_sidebar = json_object_get_double_member(al, "sidebar");
+            if (lay && json_object_has_member(lay, "sidebarWidth")) a->sidebar_w = json_object_get_double_member(lay, "sidebarWidth");
+            apply_css(a);
+        }
+    }
+    g_object_unref(p);
+    g_free(text);
+    rebuild(a);
+}
+
+static GtkWidget *color_row(const char *label_text, const char *key, const char *hex, App *a) {
     GtkWidget *row = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
-    const char *presets[][3] = {
+    GtkWidget *l = label(label_text, 10, FALSE);
+    gtk_widget_set_size_request(l, 90, -1);
+    gtk_box_append(GTK_BOX(row), l);
+    GdkRGBA rgba;
+    gdk_rgba_parse(&rgba, hex);
+    GtkWidget *btn = gtk_color_button_new_with_rgba(&rgba);
+    g_object_set_data_full(G_OBJECT(btn), "key", g_strdup(key), g_free);
+    g_signal_connect(btn, "color-set", G_CALLBACK(on_theme_color), a);
+    gtk_box_append(GTK_BOX(row), btn);
+    return row;
+}
+
+static GtkWidget *scale_row(const char *label_text, const char *key, double min, double max, double value, App *a) {
+    GtkWidget *row = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
+    GtkWidget *l = label(label_text, 10, FALSE);
+    gtk_widget_set_size_request(l, 100, -1);
+    gtk_box_append(GTK_BOX(row), l);
+    GtkWidget *scale = gtk_scale_new_with_range(GTK_ORIENTATION_HORIZONTAL, min, max, max > 10 ? 1 : 0.01);
+    gtk_range_set_value(GTK_RANGE(scale), value);
+    gtk_widget_set_size_request(scale, 260, -1);
+    g_object_set_data_full(G_OBJECT(scale), "key", g_strdup(key), g_free);
+    g_signal_connect(scale, "value-changed", G_CALLBACK(on_theme_scale), a);
+    gtk_box_append(GTK_BOX(row), scale);
+    return row;
+}
+
+static void build_theme(App *a) {
+    GtkWidget *box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 8);
+    gtk_box_append(GTK_BOX(box), label("原生端使用令牌 + 完整 JSON；元素点选/CSS 仅存在于 WebView 版。", 10, FALSE));
+    GtkWidget *presets = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
+    const char *presets_data[][3] = {
         {"liquid-glass", "液态玻璃", "#5F9FD6"}, {"paper", "纸白", "#2F6FED"},
         {"midnight", "午夜", "#38BDF8"}, {"neon", "霓虹", "#F472B6"},
         {"forest", "森林", "#4ADE80"}, {"contrast", "高对比", "#FFD400"}
     };
     for (int i = 0; i < 6; i++) {
-        GtkWidget *b = gtk_button_new_with_label(presets[i][1]);
-        g_object_set_data_full(G_OBJECT(b), "tid", g_strdup(presets[i][0]), g_free);
-        g_object_set_data_full(G_OBJECT(b), "tname", g_strdup(presets[i][1]), g_free);
+        GtkWidget *b = gtk_button_new_with_label(presets_data[i][1]);
+        g_object_set_data_full(G_OBJECT(b), "tid", g_strdup(presets_data[i][0]), g_free);
+        g_object_set_data_full(G_OBJECT(b), "tname", g_strdup(presets_data[i][1]), g_free);
         g_signal_connect(b, "clicked", G_CALLBACK(on_theme), a);
-        gtk_box_append(GTK_BOX(row), b);
+        gtk_box_append(GTK_BOX(presets), b);
     }
-    gtk_box_append(GTK_BOX(a->page_host), card(row));
+    gtk_box_append(GTK_BOX(box), card(presets));
+    GtkWidget *colors = gtk_box_new(GTK_ORIENTATION_VERTICAL, 4);
+    gtk_box_append(GTK_BOX(colors), label("颜色", 11, TRUE));
+    gtk_box_append(GTK_BOX(colors), color_row("主强调色", "accent", a->accent, a));
+    gtk_box_append(GTK_BOX(colors), color_row("窗口底色", "shell", a->shell, a));
+    gtk_box_append(GTK_BOX(colors), color_row("侧栏底色", "sidebar", a->sidebar, a));
+    gtk_box_append(GTK_BOX(colors), color_row("主文字", "text", a->text, a));
+    gtk_box_append(GTK_BOX(colors), color_row("描边", "border", a->border, a));
+    gtk_box_append(GTK_BOX(box), card(colors));
+    GtkWidget *sliders = gtk_box_new(GTK_ORIENTATION_VERTICAL, 4);
+    gtk_box_append(GTK_BOX(sliders), label("透明度与尺寸", 11, TRUE));
+    gtk_box_append(GTK_BOX(sliders), scale_row("窗口不透明度", "alpha_shell", 0, 1, a->alpha_shell, a));
+    gtk_box_append(GTK_BOX(sliders), scale_row("侧栏不透明度", "alpha_sidebar", 0, 1, a->alpha_sidebar, a));
+    gtk_box_append(GTK_BOX(sliders), scale_row("卡片不透明度", "alpha_card", 0, 0.5, a->alpha_card, a));
+    gtk_box_append(GTK_BOX(sliders), scale_row("侧栏宽度", "sidebar_w", 56, 360, a->sidebar_w, a));
+    gtk_box_append(GTK_BOX(sliders), scale_row("大圆角", "radius", 0, 40, a->radius, a));
+    gtk_box_append(GTK_BOX(box), card(sliders));
+    GtkWidget *io = gtk_box_new(GTK_ORIENTATION_VERTICAL, 6);
+    GtkWidget *actions = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
+    GtkWidget *save = gtk_button_new_with_label("保存主题");
+    GtkWidget *ex = gtk_button_new_with_label("导出 JSON");
+    GtkWidget *im = gtk_button_new_with_label("导入 JSON");
+    g_signal_connect(save, "clicked", G_CALLBACK(on_theme_save), a);
+    g_signal_connect(ex, "clicked", G_CALLBACK(on_theme_export), a);
+    g_signal_connect(im, "clicked", G_CALLBACK(on_theme_import), a);
+    gtk_box_append(GTK_BOX(actions), save); gtk_box_append(GTK_BOX(actions), ex); gtk_box_append(GTK_BOX(actions), im);
+    gtk_box_append(GTK_BOX(io), actions);
+    a->theme_json = gtk_text_view_new();
+    gtk_text_view_set_monospace(GTK_TEXT_VIEW(a->theme_json), TRUE);
+    GtkWidget *scroll = gtk_scrolled_window_new();
+    gtk_scrolled_window_set_child(GTK_SCROLLED_WINDOW(scroll), a->theme_json);
+    gtk_widget_set_size_request(scroll, -1, 160);
+    gtk_box_append(GTK_BOX(io), scroll);
+    gtk_box_append(GTK_BOX(box), card(io));
+    gtk_box_append(GTK_BOX(a->page_host), box);
 }
 
 static void rebuild(App *a) {
@@ -413,23 +646,37 @@ static void on_theme(GtkButton *b, gpointer data) {
     const char *name = g_object_get_data(G_OBJECT(b), "tname");
     if (!id) return;
     g_free(a->theme_id); a->theme_id = g_strdup(id);
-    char *params = g_strdup_printf(
-        "{\"theme\":{\"schema\":1,\"id\":\"%s\",\"name\":\"%s\",\"mode\":\"dark\","
-        "\"colors\":{\"accent\":\"#5F9FD6\",\"accent2\":\"#8B7FE8\",\"accentHi\":\"#93C7F0\","
-        "\"shell\":\"#080E18\",\"sidebar\":\"#040910\",\"text\":\"#EDF4FD\","
-        "\"card\":\"#FFFFFF\",\"input\":\"#FFFFFF\",\"sheet\":\"#0F1621\",\"border\":\"#88B4DC\"},"
-        "\"overrides\":[],\"customCss\":\"\"}}", id, name);
+    const char *accent = "#5F9FD6", *shell = "#080E18", *sidebar = "#040910", *text = "#EDF4FD", *border = "#88B4DC";
+    if (g_strcmp0(id, "paper") == 0) { accent = "#2F6FED"; shell = "#F7FAFE"; sidebar = "#FFFFFF"; text = "#101D33"; border = "#1A304E"; }
+    else if (g_strcmp0(id, "midnight") == 0) { accent = "#38BDF8"; shell = "#05070B"; sidebar = "#03050A"; text = "#E5EEF9"; border = "#2F4A63"; }
+    else if (g_strcmp0(id, "neon") == 0) { accent = "#F472B6"; shell = "#0B0714"; sidebar = "#080410"; text = "#F5E9FF"; border = "#8B5CF6"; }
+    else if (g_strcmp0(id, "forest") == 0) { accent = "#4ADE80"; shell = "#07110C"; sidebar = "#040C08"; text = "#E8F5EC"; border = "#3F6B52"; }
+    else if (g_strcmp0(id, "contrast") == 0) { accent = "#FFD400"; shell = "#000000"; sidebar = "#000000"; text = "#FFFFFF"; border = "#FFFFFF"; }
+    g_free(a->accent); a->accent = g_strdup(accent);
+    g_free(a->shell); a->shell = g_strdup(shell);
+    g_free(a->sidebar); a->sidebar = g_strdup(sidebar);
+    g_free(a->text); a->text = g_strdup(text);
+    g_free(a->border); a->border = g_strdup(border);
+    a->alpha_shell = g_strcmp0(id, "paper") == 0 ? .88 : .90;
+    a->alpha_sidebar = g_strcmp0(id, "paper") == 0 ? .55 : .70;
+    a->alpha_card = g_strcmp0(id, "paper") == 0 ? .70 : .07;
+    a->radius = g_strcmp0(id, "contrast") == 0 ? 4 : 14;
+    char *inner = theme_json_string(a);
+    char *params = g_strdup_printf("{\"theme\":%s}", inner);
     JsonObject *r = rpc_call(a, "theme_save", params);
     if (r) json_object_unref(r);
-    g_free(params);
+    g_free(inner); g_free(params);
+    apply_css(a);
     char *msg = g_strdup_printf("已套用主题 %s", name);
     gtk_label_set_text(GTK_LABEL(a->status), msg);
     g_free(msg);
+    rebuild(a);
 }
 
 static void build_sidebar(App *a, GtkWidget *root) {
     GtkWidget *side = gtk_box_new(GTK_ORIENTATION_VERTICAL, 4);
-    gtk_widget_set_size_request(side, 208, -1);
+    a->sidebar_widget = side;
+    gtk_widget_set_size_request(side, (int)a->sidebar_w, -1);
     gtk_widget_add_css_class(side, "sidebar");
     GtkWidget *brand = label("GlassMC\nNative · GTK4", 14, TRUE);
     gtk_widget_set_margin_top(brand, 14);
@@ -483,17 +730,11 @@ static void activate(GtkApplication *app, gpointer data) {
     gtk_box_append(GTK_BOX(root), content);
 
     GtkCssProvider *provider = gtk_css_provider_new();
-    gtk_css_provider_load_from_data(provider,
-        "window{background:#080e18;color:#edf4fd;}"
-        ".sidebar{background:rgba(4,9,16,.55);border-right:1px solid rgba(136,180,220,.16);}"
-        ".card{background:rgba(255,255,255,.06);border:1px solid rgba(136,180,220,.18);border-radius:14px;padding:14px;}"
-        ".nav{background:transparent;border:0;border-radius:8px;padding:7px 9px;}"
-        ".nav:hover{background:rgba(255,255,255,.06);}"
-        ".accent{background:#5F9FD6;color:white;border:0;border-radius:9px;padding:8px 14px;}"
-        "button{border-radius:8px;}",
-        -1);
+    a->css_provider = provider;
+    apply_css(a);
     gtk_style_context_add_provider_for_display(gdk_display_get_default(), GTK_STYLE_PROVIDER(provider), GTK_STYLE_PROVIDER_PRIORITY_APPLICATION);
     g_object_unref(provider);
+
 
     g_object_set_data(G_OBJECT(a->page_host), "page", "home");
     refresh_boot(a);

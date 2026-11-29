@@ -64,10 +64,91 @@ public sealed class Bootstrap
 
 public sealed class ThemeInfo
 {
-    public int Schema { get; set; }
+    public int Schema { get; set; } = 1;
     public string? Id { get; set; }
     public string? Name { get; set; }
     public string? Mode { get; set; }
+    public ThemeColors? Colors { get; set; }
+    public ThemeAlpha? Alpha { get; set; }
+    public ThemeRadius? Radius { get; set; }
+    public ThemeLayout? Layout { get; set; }
+    public ThemeEffects? Effects { get; set; }
+
+    public static ThemeInfo Default() => new()
+    {
+        Schema = 1, Id = "liquid-glass", Name = "液态玻璃", Mode = "dark",
+        Colors = new ThemeColors
+        {
+            Accent = "#5F9FD6", Accent2 = "#8B7FE8", AccentHi = "#93C7F0", Ok = "#4ADE80",
+            Warn = "#E5C07B", Danger = "#F87171", Shell = "#080E18", Sidebar = "#040910",
+            Card = "#FFFFFF", Input = "#FFFFFF", Sheet = "#0F1621", Text = "#EDF4FD",
+            TextDim = "#A9BCD2", TextDimmer = "#7E92A9", Border = "#88B4DC"
+        },
+        Alpha = new ThemeAlpha { Shell = .84, Sidebar = .52, Card = .062, CardHi = .095, Input = .055, Sheet = .97, Border = .17, BorderHi = .34, Hover = .055, Active = .17, Glass = 1 },
+        Radius = new ThemeRadius { Xl = 18, Lg = 14, Md = 10, Sm = 7, Shell = 14 },
+        Layout = new ThemeLayout { SidebarWidth = 208, TitlebarHeight = 44, PagePad = 18, CardPad = 14, NavHeight = 36, Density = 1 },
+        Effects = new ThemeEffects { Shadow = "0 20px 44px -26px rgba(0,0,0,.95)", ShadowPop = "0 26px 70px -28px rgba(0,0,0,.85)", BorderWidth = 1 }
+    };
+}
+
+public sealed class ThemeColors
+{
+    public string? Accent { get; set; }
+    public string? Accent2 { get; set; }
+    public string? AccentHi { get; set; }
+    public string? Ok { get; set; }
+    public string? Warn { get; set; }
+    public string? Danger { get; set; }
+    public string? Shell { get; set; }
+    public string? Sidebar { get; set; }
+    public string? Card { get; set; }
+    public string? Input { get; set; }
+    public string? Sheet { get; set; }
+    public string? Text { get; set; }
+    public string? TextDim { get; set; }
+    public string? TextDimmer { get; set; }
+    public string? Border { get; set; }
+}
+
+public sealed class ThemeAlpha
+{
+    public double? Shell { get; set; }
+    public double? Sidebar { get; set; }
+    public double? Card { get; set; }
+    public double? CardHi { get; set; }
+    public double? Input { get; set; }
+    public double? Sheet { get; set; }
+    public double? Border { get; set; }
+    public double? BorderHi { get; set; }
+    public double? Hover { get; set; }
+    public double? Active { get; set; }
+    public double? Glass { get; set; }
+}
+
+public sealed class ThemeRadius
+{
+    public double? Xl { get; set; }
+    public double? Lg { get; set; }
+    public double? Md { get; set; }
+    public double? Sm { get; set; }
+    public double? Shell { get; set; }
+}
+
+public sealed class ThemeLayout
+{
+    public double? SidebarWidth { get; set; }
+    public double? TitlebarHeight { get; set; }
+    public double? PagePad { get; set; }
+    public double? CardPad { get; set; }
+    public double? NavHeight { get; set; }
+    public double? Density { get; set; }
+}
+
+public sealed class ThemeEffects
+{
+    public string? Shadow { get; set; }
+    public string? ShadowPop { get; set; }
+    public double? BorderWidth { get; set; }
 }
 
 public sealed record ThemePreset(string Id, string Name, string Accent, string Accent2, string Shell, string Sidebar, string Text, string Mode, string[] Swatches);

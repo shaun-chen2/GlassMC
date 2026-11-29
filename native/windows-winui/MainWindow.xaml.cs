@@ -18,11 +18,12 @@ public sealed partial class MainWindow : Window
     private ThemePreset _theme = ThemePresets.All[0];
     private bool _running;
     private bool _busy;
+    private ThemeInfo _activeTheme = ThemeInfo.Default();
 
-    private SolidColorBrush CardBrush => new(Color.FromArgb(12, 255, 255, 255));
-    private SolidColorBrush BorderBrush => new(Color.FromArgb(24, 255, 255, 255));
-    private SolidColorBrush AccentBrush => new(ParseColor(_theme.Accent));
-    private SolidColorBrush DimBrush => new(Color.FromArgb(170, 255, 255, 255));
+    private SolidColorBrush CardBrush => new(WithAlpha(ParseColor(_activeTheme.Colors?.Card ?? "#FFFFFF"), _activeTheme.Alpha?.Card ?? 0.062));
+    private SolidColorBrush BorderBrush => new(WithAlpha(ParseColor(_activeTheme.Colors?.Border ?? "#88B4DC"), _activeTheme.Alpha?.Border ?? 0.17));
+    private SolidColorBrush AccentBrush => new(ParseColor(_activeTheme.Colors?.Accent ?? _theme.Accent));
+    private SolidColorBrush DimBrush => new(WithAlpha(ParseColor(_activeTheme.Colors?.TextDim ?? "#A9BCD2"), 0.9));
 
     public MainWindow()
     {
@@ -63,12 +64,25 @@ public sealed partial class MainWindow : Window
             ? (boot.Installed.FirstOrDefault()?.Id ?? "")
             : boot.Config.LastVersion;
         _running = boot.Running;
-        if (boot.Theme?.Id is { } id && ThemePresets.All.FirstOrDefault(p => p.Id == id) is { } preset) _theme = preset;
+        if (boot.Theme != null) {
+            _activeTheme = boot.Theme;
+            if (boot.Theme.Id is { } id && ThemePresets.All.FirstOrDefault(p => p.Id == id) is { } preset) _theme = preset;
+        }
+        ApplyPreview();
         AccountName.Text = boot.ActiveAccount?.Username ?? "—";
         AccountType.Text = boot.ActiveAccount?.Type == "offline" ? "离线账号" : boot.ActiveAccount?.Type ?? "—";
         if (Nav.SelectedItem == null && Nav.MenuItems.Count > 0) Nav.SelectedItem = Nav.MenuItems[0];
         else RenderPage();
     }
+
+    private void ApplyPreview()
+    {
+        RootGrid.Background = new SolidColorBrush(WithAlpha(ParseColor(_activeTheme.Colors?.Shell ?? "#080E18"), _activeTheme.Alpha?.Shell ?? 0.84));
+        Nav.Background = new SolidColorBrush(WithAlpha(ParseColor(_activeTheme.Colors?.Sidebar ?? "#040910"), _activeTheme.Alpha?.Sidebar ?? 0.52));
+    }
+
+    private static Color WithAlpha(Color c, double alpha) =>
+        Color.FromArgb((byte)Math.Clamp(alpha * 255, 0, 255), c.R, c.G, c.B);
 
     private void Nav_SelectionChanged(NavigationView sender, NavigationViewSelectionChangedEventArgs args)
     {
@@ -298,39 +312,155 @@ public sealed partial class MainWindow : Window
 
     private void RenderTheme()
     {
-        PageHost.Children.Add(Card(Text("首期先接主题预设；完整令牌、元素点选与 CSS 会继续接到共享主题规范。", 11, false, DimBrush)));
-        var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
+        PageHost.Children.Add(Card(Text("颜色、透明度、布局与完整 JSON。保存后写入共享 theme.json；原生端不使用 CSS/元素选择器。", 11, false, DimBrush)));
+
+        var presets = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
         foreach (var p in ThemePresets.All)
         {
-            var content = new StackPanel { Spacing = 4 };
-            content.Children.Add(Text(p.Name, 12, true));
-            content.Children.Add(Text(p.Mode == "light" ? "浅色" : "深色", 10, false, DimBrush));
-            var b = new Button { Content = content, Tag = p.Id };
-            b.Click += async (_, _) => await ApplyThemeAsync(p);
-            row.Children.Add(b);
+            var b = new Button { Content = p.Name, Tag = p.Id };
+            b.Click += (_, _) =>
+            {
+                _activeTheme = ThemeFromPreset(p);
+                _ = SaveThemeAsync();
+                ApplyPreview();
+                RenderPage();
+            };
+            presets.Children.Add(b);
         }
-        PageHost.Children.Add(Card(row));
+        PageHost.Children.Add(Card(presets));
+
+        PageHost.Children.Add(ColorCard("颜色", new (string, Func<string?>)[]
+        {
+            ("主强调色", () => _activeTheme.Colors?.Accent),
+            ("次强调色", () => _activeTheme.Colors?.Accent2),
+            ("窗口底色", () => _activeTheme.Colors?.Shell),
+            ("侧栏底色", () => _activeTheme.Colors?.Sidebar),
+            ("主文字", () => _activeTheme.Colors?.Text),
+            ("次文字", () => _activeTheme.Colors?.TextDim),
+            ("描边", () => _activeTheme.Colors?.Border)
+        }));
+
+        var sliders = new StackPanel { Spacing = 6 };
+        sliders.Children.Add(Text("透明度与尺寸", 12, true));
+        sliders.Children.Add(SliderRow("窗口不透明度", 0, 1, _activeTheme.Alpha?.Shell ?? .84, v => { _activeTheme.Alpha ??= new ThemeAlpha(); _activeTheme.Alpha.Shell = v; }));
+        sliders.Children.Add(SliderRow("侧栏不透明度", 0, 1, _activeTheme.Alpha?.Sidebar ?? .52, v => { _activeTheme.Alpha ??= new ThemeAlpha(); _activeTheme.Alpha.Sidebar = v; }));
+        sliders.Children.Add(SliderRow("卡片不透明度", 0, .5, _activeTheme.Alpha?.Card ?? .062, v => { _activeTheme.Alpha ??= new ThemeAlpha(); _activeTheme.Alpha.Card = v; }));
+        sliders.Children.Add(SliderRow("玻璃系数", 0, 1, _activeTheme.Alpha?.Glass ?? 1, v => { _activeTheme.Alpha ??= new ThemeAlpha(); _activeTheme.Alpha.Glass = v; }));
+        sliders.Children.Add(SliderRow("侧栏宽度", 56, 360, _activeTheme.Layout?.SidebarWidth ?? 208, v => { _activeTheme.Layout ??= new ThemeLayout(); _activeTheme.Layout.SidebarWidth = v; }));
+        sliders.Children.Add(SliderRow("大圆角", 0, 40, _activeTheme.Radius?.Lg ?? 14, v => { _activeTheme.Radius ??= new ThemeRadius(); _activeTheme.Radius.Lg = v; }));
+        PageHost.Children.Add(Card(sliders));
+
+        var json = new StackPanel { Spacing = 6 };
+        var jh = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
+        jh.Children.Add(Text("完整 JSON", 12, true));
+        var export = new Button { Content = "导出" };
+        var import = new Button { Content = "导入" };
+        var jsonBox = new TextBox { AcceptsReturn = true, TextWrapping = TextWrapping.NoWrap, FontFamily = new FontFamily("Consolas"), Height = 180, PlaceholderText = "主题 JSON" };
+        export.Click += (_, _) => jsonBox.Text = JsonSerializer.Serialize(_activeTheme, new JsonSerializerOptions { WriteIndented = true });
+        import.Click += (_, _) =>
+        {
+            try
+            {
+                var t = JsonSerializer.Deserialize<ThemeInfo>(jsonBox.Text ?? "", new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
+                if (t != null) { _activeTheme = t; _ = SaveThemeAsync(); ApplyPreview(); RenderPage(); }
+            }
+            catch { }
+        };
+        jh.Children.Add(export); jh.Children.Add(import);
+        json.Children.Add(jh); json.Children.Add(jsonBox);
+        PageHost.Children.Add(Card(json));
+
+        var actions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
+        var save = new Button { Content = "保存主题" };
+        save.Click += async (_, _) => await SaveThemeAsync();
+        var reset = new Button { Content = "恢复默认" };
+        reset.Click += async (_, _) => { _activeTheme = ThemeInfo.Default(); ApplyPreview(); await SaveThemeAsync(); RenderPage(); };
+        actions.Children.Add(save); actions.Children.Add(reset);
+        PageHost.Children.Add(actions);
     }
 
-    private async Task ApplyThemeAsync(ThemePreset p)
+    private Border ColorCard(string title, (string Label, Func<string?> Get)[] items)
     {
-        _theme = p;
-        var theme = new Dictionary<string, object>
+        var grid = new Grid { ColumnSpacing = 8, RowSpacing = 5 };
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(150) });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(30) });
+        grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        var head = Text(title, 12, true);
+        grid.Children.Add(head);
+        Grid.SetColumnSpan(head, 3);
+        int row = 1;
+        foreach (var item in items)
         {
-            ["schema"] = 1, ["id"] = p.Id, ["name"] = p.Name, ["mode"] = p.Mode,
-            ["colors"] = new Dictionary<string, object>
+            grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            var label = Text(item.Label, 10.5, false, DimBrush);
+            grid.Children.Add(label); Grid.SetRow(label, row); Grid.SetColumn(label, 0);
+            var box = new TextBox { Text = item.Get() ?? "#FFFFFF", FontFamily = new FontFamily("Consolas"), FontSize = 10 };
+            var preview = new Border { Width = 18, Height = 18, CornerRadius = new CornerRadius(4), Background = new SolidColorBrush(ParseColor(item.Get() ?? "#FFFFFF")), VerticalAlignment = VerticalAlignment.Center };
+            box.LostFocus += (_, _) =>
             {
-                ["accent"] = p.Accent, ["accent2"] = p.Accent2, ["accentHi"] = p.Accent,
-                ["shell"] = p.Shell, ["sidebar"] = p.Sidebar, ["text"] = p.Text,
-                ["textDim"] = p.Text, ["textDimmer"] = p.Text, ["card"] = "#FFFFFF",
-                ["input"] = "#FFFFFF", ["sheet"] = p.Shell, ["border"] = p.Accent
-            },
-            ["alpha"] = new Dictionary<string, object> { ["shell"] = 0.9, ["sidebar"] = 0.7, ["card"] = 0.07, ["cardHi"] = 0.12, ["input"] = 0.06, ["sheet"] = 0.97, ["border"] = 0.25, ["borderHi"] = 0.5, ["hover"] = 0.06, ["active"] = 0.2, ["glass"] = 1 },
-            ["overrides"] = Array.Empty<object>(), ["customCss"] = ""
-        };
-        try { await _rpc.CallAsync("theme_save", new Dictionary<string, object> { ["theme"] = theme }); } catch { }
-        RootGrid.RequestedTheme = p.Mode == "light" ? ElementTheme.Light : ElementTheme.Dark;
-        RenderPage();
+                var hex = box.Text?.Trim() ?? "";
+                if (!hex.StartsWith("#")) hex = "#" + hex;
+                if (hex.Length == 7) { preview.Background = new SolidColorBrush(ParseColor(hex)); ApplyThemeColor(label: item.Label, hex: hex); ApplyPreview(); }
+            };
+            grid.Children.Add(box); Grid.SetRow(box, row); Grid.SetColumn(box, 1);
+            grid.Children.Add(preview); Grid.SetRow(preview, row); Grid.SetColumn(preview, 2);
+            row++;
+        }
+        return Card(grid);
+    }
+
+    private void ApplyThemeColor(string label, string hex)
+    {
+        _activeTheme.Colors ??= new ThemeColors();
+        switch (label)
+        {
+            case "主强调色": _activeTheme.Colors.Accent = hex; break;
+            case "次强调色": _activeTheme.Colors.Accent2 = hex; break;
+            case "窗口底色": _activeTheme.Colors.Shell = hex; break;
+            case "侧栏底色": _activeTheme.Colors.Sidebar = hex; break;
+            case "主文字": _activeTheme.Colors.Text = hex; break;
+            case "次文字": _activeTheme.Colors.TextDim = hex; break;
+            case "描边": _activeTheme.Colors.Border = hex; break;
+        }
+    }
+
+    private UIElement SliderRow(string label, double min, double max, double value, Action<double> set)
+    {
+        var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
+        row.Children.Add(Text(label, 10.5, false, DimBrush));
+        var s = new Slider { Minimum = min, Maximum = max, Value = value, Width = 260, StepFrequency = max > 10 ? 1 : 0.01 };
+        s.ValueChanged += (_, e) => { set(e.NewValue); ApplyPreview(); };
+        row.Children.Add(s);
+        return row;
+    }
+
+    private async Task SaveThemeAsync()
+    {
+        try { await _rpc.CallAsync("theme_save", new Dictionary<string, object> { ["theme"] = _activeTheme }); }
+        catch { }
+    }
+
+    private static ThemeInfo ThemeFromPreset(ThemePreset p)
+    {
+        var t = ThemeInfo.Default();
+        t.Id = p.Id; t.Name = p.Name; t.Mode = p.Mode;
+        t.Colors ??= new ThemeColors();
+        t.Colors.Accent = p.Accent; t.Colors.Accent2 = p.Accent2; t.Colors.AccentHi = p.Accent;
+        t.Colors.Shell = p.Shell; t.Colors.Sidebar = p.Sidebar; t.Colors.Text = p.Text;
+        t.Colors.TextDim = p.Text; t.Colors.TextDimmer = p.Text; t.Colors.Border = p.Accent;
+        if (p.Mode == "light")
+        {
+            t.Alpha ??= new ThemeAlpha();
+            t.Alpha.Shell = .88; t.Alpha.Sidebar = .55; t.Alpha.Card = .70;
+            t.Alpha.Border = .14; t.Alpha.BorderHi = .28;
+        }
+        if (p.Id == "contrast")
+        {
+            t.Radius ??= new ThemeRadius();
+            t.Radius.Xl = 4; t.Radius.Lg = 3; t.Radius.Md = 2; t.Radius.Sm = 2; t.Radius.Shell = 0;
+        }
+        return t;
     }
 
     private async Task LaunchAsync()

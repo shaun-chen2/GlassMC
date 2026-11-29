@@ -12,6 +12,7 @@ public sealed class RpcClient : IDisposable
     private StreamWriter? _input;
     private int _nextId;
     private readonly JsonSerializerOptions _json = new() { PropertyNameCaseInsensitive = true };
+    private readonly JsonSerializerOptions _writeJson = new() { PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
 
     public bool IsRunning => _process is { HasExited: false };
 
@@ -88,7 +89,7 @@ public sealed class RpcClient : IDisposable
             id,
             method,
             @params = parameters ?? new { }
-        });
+        }, _writeJson);
         await _input.WriteLineAsync(payload);
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
         using var _ = cts.Token.Register(() => tcs.TrySetException(new TimeoutException($"RPC 超时：{method}")));
