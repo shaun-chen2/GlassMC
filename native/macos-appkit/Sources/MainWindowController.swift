@@ -22,6 +22,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
     private var accountName: NSTextField!
     private var accountType: NSTextField!
     private var refreshButton: NSButton!
+    private var sidebarWidthConstraint: NSLayoutConstraint!
 
     convenience init() {
         let window = NSWindow(
@@ -58,11 +59,13 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
         content.translatesAutoresizingMaskIntoConstraints = false
         root.addSubview(content)
 
+        let widthC = sidebar.widthAnchor.constraint(equalToConstant: store.sidebarWidth)
+        sidebarWidthConstraint = widthC
         NSLayoutConstraint.activate([
             sidebar.leadingAnchor.constraint(equalTo: root.leadingAnchor),
             sidebar.topAnchor.constraint(equalTo: root.topAnchor),
             sidebar.bottomAnchor.constraint(equalTo: root.bottomAnchor),
-            sidebar.widthAnchor.constraint(equalToConstant: 208),
+            widthC,
             content.leadingAnchor.constraint(equalTo: sidebar.trailingAnchor),
             content.trailingAnchor.constraint(equalTo: root.trailingAnchor),
             content.topAnchor.constraint(equalTo: root.topAnchor),
@@ -108,6 +111,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
         ])
 
         store.onChange = { [weak self] in self?.reload() }
+        store.onPreview = { [weak self] in self?.applyPreviewColors() }
         store.start()
         reload()
     }
@@ -145,7 +149,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
         sidebar.addSubview(brand)
         NSLayoutConstraint.activate([
             brand.leadingAnchor.constraint(equalTo: sidebar.leadingAnchor, constant: 12),
-            brand.topAnchor.constraint(equalTo: sidebar.topAnchor, constant: 12),
+            brand.topAnchor.constraint(equalTo: sidebar.topAnchor, constant: 40),
         ])
 
         let navStack = NSStackView()
@@ -226,6 +230,19 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
 
     @objc private func refresh() {
         if store.running { store.killGame() } else { store.start() }
+    }
+
+    private func applyPreviewColors() {
+        guard let window = window else { return }
+        window.backgroundColor = store.shellColor
+        window.contentView?.layer?.backgroundColor = store.shellColor.cgColor
+        if let c = sidebarWidthConstraint { c.constant = store.sidebarWidth }
+        titleLabel?.textColor = store.textColor
+        statusLabel?.textColor = store.dimColor
+        refreshButton?.contentTintColor = store.running ? .systemRed : store.dimColor
+        accountName?.textColor = store.textColor
+        accountType?.textColor = store.dimColor
+        if let c = sidebarWidthConstraint { c.constant = store.sidebarWidth }
     }
 
     private func reload() {
@@ -492,33 +509,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
     }
 
     private func themePage() -> NSView {
-        let stack = NSStackView()
-        stack.orientation = .vertical
-        stack.alignment = .leading
-        stack.spacing = 10
-        addFull(card(label("首期先接主题预设；完整令牌、元素点选与 CSS 会继续接到共享主题规范。", size: 11, color: store.dimColor)), to: stack)
-        let row = NSStackView()
-        row.orientation = .horizontal
-        row.spacing = 10
-        row.alignment = .top
-        var count = 0
-        for p in ThemePresets.all {
-            let b = NSButton(title: p.name, target: self, action: #selector(themeClicked(_:)))
-            b.tag = ThemePresets.all.firstIndex(where: { $0.id == p.id }) ?? 0
-            b.bezelStyle = .rounded
-            b.setButtonType(.momentaryPushIn)
-            b.contentTintColor = store.theme.id == p.id ? store.accent : store.textColor
-            b.translatesAutoresizingMaskIntoConstraints = false
-            b.widthAnchor.constraint(equalToConstant: 104).isActive = true
-            row.addArrangedSubview(b)
-            count += 1
-            if count % 3 == 0 {
-                stack.addArrangedSubview(row)
-                count = 0
-            }
-        }
-        if count > 0 { stack.addArrangedSubview(row) }
-        return stack
+        ThemeEditorView(store: store)
     }
 
     @objc private func launchGame() { store.launch() }

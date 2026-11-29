@@ -12,8 +12,10 @@ final class AppKitStore {
     var logText = ""
     var status = "正在连接核心…"
     var theme: ThemePreset = ThemePresets.all[0]
+    var activeTheme: Theme = AppKitStore.defaultTheme()
 
     var onChange: (() -> Void)?
+    var onPreview: (() -> Void)?
     private let rpc: RPCClient
 
     init() {
@@ -49,7 +51,7 @@ final class AppKitStore {
                     self.memoryGB = max(1, b.config.memoryGb)
                     self.running = b.running
                     self.status = b.translocated ? "从下载目录运行，首次启动会较慢" : "核心已连接"
-                    if let id = b.theme?.id, let p = ThemePresets.all.first(where: { $0.id == id }) { self.theme = p }
+                    if let t = b.theme { self.themeFrom(t) }
                     self.refreshLog()
                 } catch {
                     self.status = "启动数据解析失败：\(error.localizedDescription)"
@@ -136,37 +138,75 @@ final class AppKitStore {
 
     func applyTheme(_ p: ThemePreset) {
         theme = p
-        let dict: [String: Any] = [
-            "schema": 1, "id": p.id, "name": p.name, "mode": p.mode,
-            "colors": ["accent": p.accent, "accent2": p.accent2, "accentHi": p.accent,
-                        "shell": p.shell, "sidebar": p.sidebar, "text": p.text,
-                        "textDim": p.text, "textDimmer": p.text, "card": "#FFFFFF",
-                        "input": "#FFFFFF", "sheet": p.shell, "border": p.accent],
-            "alpha": ["shell": 0.9, "sidebar": 0.7, "card": 0.07, "cardHi": 0.12, "input": 0.06,
-                       "sheet": 0.97, "border": 0.25, "borderHi": 0.5, "hover": 0.06, "active": 0.2, "glass": 1],
-            "radius": ["xl": 18, "lg": 14, "md": 10, "sm": 7, "shell": 14],
-            "layout": ["sidebarWidth": 208, "titlebarHeight": 44, "pagePad": 18, "cardPad": 14, "navHeight": 36, "density": 1],
-            "type": ["sans": "-apple-system", "mono": "Menlo"],
-            "effects": ["shadow": "0 20px 44px -26px rgba(0,0,0,.95)", "shadowPop": "0 26px 70px -28px rgba(0,0,0,.85)", "borderWidth": 1],
-            "overrides": [], "customCss": ""
-        ]
-        rpc.call("theme_save", ["theme": dict]) { [weak self] _ in
-            self?.status = "已套用主题 \(p.name)"
-            self?.changed()
+        saveTheme(AppKitStore.theme(from: p))
+    }
+
+    /// 主题页控件实时预览：不重建页面，只通知主窗口刷新颜色。
+    func previewTheme(_ t: Theme) {
+        activeTheme = t
+        if let id = t.id, let p = ThemePresets.all.first(where: { $0.id == id }) { theme = p }
+        onPreview?()
+    }
+
+    func saveTheme(_ t: Theme) {
+        previewTheme(t)
+        guard let data = try? JSONEncoder().encode(t),
+              let obj = try? JSONSerialization.jsonObject(with: data) else { return }
+        rpc.call("theme_save", ["theme": obj]) { [weak self] result in
+            guard let self = self else { return }
+            if case .failure(let e) = result { self.status = "主题保存失败：\(e.localizedDescription)" }
+            else { self.status = "已保存主题 \(t.name ?? "")" }
+            self.changed()
         }
-        changed()
+    }
+
+    private func themeFrom(_ t: Theme) {
+        activeTheme = t
+        if let id = t.id, let p = ThemePresets.all.first(where: { $0.id == id }) { theme = p }
+    }
+
+    static func defaultTheme() -> Theme {
+        let json = """
+        {"schema":1,"id":"liquid-glass","name":"液态玻璃","mode":"dark",
+         "colors":{"accent":"#5F9FD6","accent2":"#8B7FE8","accentHi":"#93C7F0","shell":"#080E18","sidebar":"#040910","card":"#FFFFFF","input":"#FFFFFF","sheet":"#0F1621","text":"#EDF4FD","textDim":"#A9BCD2","textDimmer":"#7E92A9","border":"#88B4DC"},
+         "alpha":{"shell":0.84,"sidebar":0.52,"card":0.062,"cardHi":0.095,"input":0.055,"sheet":0.97,"border":0.17,"borderHi":0.34,"hover":0.055,"active":0.17,"glass":1},
+         "radius":{"xl":18,"lg":14,"md":10,"sm":7,"shell":14},
+         "layout":{"sidebarWidth":208,"titlebarHeight":44,"pagePad":18,"cardPad":14,"navHeight":36,"density":1},
+         "type":{"sans":"-apple-system","mono":"Menlo"},
+         "effects":{"shadow":"0 20px 44px -26px rgba(0,0,0,.95)","shadowPop":"0 26px 70px -28px rgba(0,0,0,.85)","borderWidth":1}}
+        """
+        return (try? JSONDecoder().decode(Theme.self, from: Data(json.utf8))) ?? Theme()
+    }
+
+    static func theme(from p: ThemePreset) -> Theme {
+        var t = defaultTheme()
+        t.id = p.id; t.name = p.name; t.mode = p.mode
+        t.colors?.accent = p.accent; t.colors?.accent2 = p.accent2; t.colors?.accentHi = p.accent
+        t.colors?.shell = p.shell; t.colors?.sidebar = p.sidebar; t.colors?.text = p.text
+        t.colors?.textDim = p.text; t.colors?.textDimmer = p.text; t.colors?.border = p.accent
+        t.colors?.sheet = p.shell
+        if p.mode == "light" {
+            t.alpha?.shell = 0.88; t.alpha?.sidebar = 0.55; t.alpha?.card = 0.70
+            t.alpha?.cardHi = 0.92; t.alpha?.input = 0.78; t.alpha?.border = 0.14; t.alpha?.borderHi = 0.28
+        }
+        if p.id == "contrast" {
+            t.radius?.xl = 4; t.radius?.lg = 3; t.radius?.md = 2; t.radius?.sm = 2; t.radius?.shell = 0
+            t.effects?.borderWidth = 2; t.effects?.shadow = "none"; t.effects?.shadowPop = "none"
+        }
+        return t
     }
 
     // 颜色
-    var accent: NSColor { NSColor(hex: theme.accent) }
-    var accent2: NSColor { NSColor(hex: theme.accent2) }
-    var shellColor: NSColor { NSColor(hex: theme.shell) }
-    var sidebarColor: NSColor { NSColor(hex: theme.sidebar) }
-    var textColor: NSColor { NSColor(hex: theme.text) }
-    var dimColor: NSColor { NSColor(hex: theme.text).withAlphaComponent(0.62) }
-    var cardColor: NSColor { theme.mode == "light" ? NSColor.black.withAlphaComponent(0.045) : NSColor.white.withAlphaComponent(0.065) }
-    var borderColor: NSColor { theme.mode == "light" ? NSColor.black.withAlphaComponent(0.12) : NSColor.white.withAlphaComponent(0.12) }
-    var isLight: Bool { theme.mode == "light" }
+    var accent: NSColor { NSColor(hex: activeTheme.colors?.accent ?? "#5F9FD6") }
+    var accent2: NSColor { NSColor(hex: activeTheme.colors?.accent2 ?? "#8B7FE8") }
+    var shellColor: NSColor { NSColor(hex: activeTheme.colors?.shell ?? "#080E18").withAlphaComponent(activeTheme.alpha?.shell ?? 0.84) }
+    var sidebarColor: NSColor { NSColor(hex: activeTheme.colors?.sidebar ?? "#040910").withAlphaComponent(activeTheme.alpha?.sidebar ?? 0.52) }
+    var textColor: NSColor { NSColor(hex: activeTheme.colors?.text ?? "#EDF4FD") }
+    var dimColor: NSColor { NSColor(hex: activeTheme.colors?.textDim ?? "#A9BCD2") }
+    var cardColor: NSColor { NSColor(hex: activeTheme.colors?.card ?? "#FFFFFF").withAlphaComponent(activeTheme.alpha?.card ?? 0.062) }
+    var borderColor: NSColor { NSColor(hex: activeTheme.colors?.border ?? "#88B4DC").withAlphaComponent(activeTheme.alpha?.border ?? 0.17) }
+    var isLight: Bool { activeTheme.mode == "light" }
+    var sidebarWidth: CGFloat { CGFloat(activeTheme.layout?.sidebarWidth ?? 208) }
 }
 
 extension NSColor {
