@@ -27,7 +27,7 @@ def main() -> int:
     env = dict(os.environ, GLASSMC_DATA=tmp)
     proc = subprocess.Popen(
         [str(BIN), "--rpc"], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE, text=True, bufsize=1, env=env,
+        stderr=subprocess.PIPE, text=True, encoding="utf-8", errors="replace", bufsize=1, env=env,
     )
     assert proc.stdin and proc.stdout
     next_id = 0
