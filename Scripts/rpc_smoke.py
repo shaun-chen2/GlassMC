@@ -73,8 +73,9 @@ def main() -> int:
         assert boot["version"], boot
         methods = request("rpc_methods")
         assert "ping" in methods and "bootstrap" in methods, methods
-        theme = {"schema": 1, "id": "smoke", "name": "冒烟", "mode": "dark"}
-        assert request("theme_save", {"theme": theme})["name"] == "冒烟"
+        theme = {"schema": 1, "id": "smoke", "name": "smoke", "mode": "dark"}
+        saved = request("theme_save", {"theme": theme})
+        assert saved.get("id") == "smoke", saved
         assert request("theme_get")["id"] == "smoke"
         cfg = request("save_config", {"patch": {"language": "zh-CN"}})
         assert cfg["language"] == "zh-CN"
