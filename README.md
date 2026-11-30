@@ -16,7 +16,8 @@
 [![介绍页](https://img.shields.io/badge/%E4%BB%8B%E7%BB%8D%E9%A1%B5-glassmc.shuan.uk-111?style=for-the-badge)](https://glassmc.shuan.uk/)
 [![在线体验](https://img.shields.io/badge/%E5%9C%A8%E7%BA%BF%E4%BD%93%E9%AA%8C-%E6%B5%8F%E8%A7%88%E5%99%A8%E9%87%8C%E8%AF%95%E8%AF%95-7fd3a0?style=for-the-badge)](https://glassmc.shuan.uk/web/)
 
-> **1.4.3**：把 Java 检测移出首屏、加入启动占位，macOS 冷启动明显更快。
+> **1.5.0**：主题工作室上线（全量令牌 / 元素点选 / 自定义 CSS / 在线市场），并补上四端原生 UI 工程。
+> 1.4.3 把 Java 检测移出首屏、加入启动占位，macOS 冷启动明显更快。
 > 1.4.2 修复 NeoForge 模组依赖 `minecraft` 被误判成自身 ID 的冲突误报；
 > 1.4.1 换用新图标、侧栏支持分组搜索，自动更新可安装并重启。
 > 1.4.0 新增内置 MCP 服务端、存档备份、模组进阶、诊断与安全、服务器列表 / FRP 等 40+ 项功能。
