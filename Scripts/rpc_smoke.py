@@ -84,8 +84,13 @@ def main() -> int:
         print("RPC smoke OK")
         return 0
     except Exception as e:
+        import traceback
+        traceback.print_exc()
         print(f"RPC smoke FAILED: {e}", file=sys.stderr)
         try:
+            if proc.poll() is not None:
+                err = proc.stderr.read() if proc.stderr else ""
+                print(f"core exit={proc.returncode}\n{err[-2000:]}", file=sys.stderr)
             proc.kill()
         except Exception:
             pass
