@@ -404,7 +404,7 @@ static void on_theme_color(GtkColorButton *btn, gpointer data) {
     App *a = data;
     const char *key = g_object_get_data(G_OBJECT(btn), "key");
     GdkRGBA rgba;
-    gtk_color_button_get_rgba(btn, &rgba);
+    gtk_color_chooser_get_rgba(GTK_COLOR_CHOOSER(btn), &rgba);
     char hex[8];
     g_snprintf(hex, sizeof(hex), "#%02X%02X%02X", (int)(rgba.red * 255), (int)(rgba.green * 255), (int)(rgba.blue * 255));
     if (g_strcmp0(key, "accent") == 0) { g_free(a->accent); a->accent = g_strdup(hex); }
