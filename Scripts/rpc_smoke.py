@@ -7,6 +7,11 @@ import subprocess
 import sys
 import tempfile
 import shutil
+try:
+    sys.stdout.reconfigure(encoding="utf-8")
+    sys.stderr.reconfigure(encoding="utf-8")
+except Exception:
+    pass
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 BIN = ROOT / "src-tauri" / "target" / "debug" / ("glassmc.exe" if os.name == "nt" else "glassmc")
@@ -16,7 +21,7 @@ if len(sys.argv) > 1:
 
 def main() -> int:
     if not BIN.is_file():
-        print(f"缺少 RPC 二进制：{BIN}", file=sys.stderr)
+        print(f"missing rpc binary: {BIN}", file=sys.stderr)
         return 1
     tmp = tempfile.mkdtemp(prefix="glassmc-rpc-")
     env = dict(os.environ, GLASSMC_DATA=tmp)
@@ -31,7 +36,7 @@ def main() -> int:
     def read_json():
         line = proc.stdout.readline()
         if not line:
-            raise RuntimeError("核心提前退出")
+            raise RuntimeError("core exited early")
         try:
             return json.loads(line)
         except Exception:
