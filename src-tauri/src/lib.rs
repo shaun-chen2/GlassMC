@@ -1,3 +1,4 @@
+#![deny(clippy::print_stdout)]
 //! GlassMC — 液态玻璃 Minecraft 启动器（Tauri 2 版，macOS / Windows / Linux）
 
 mod account;
@@ -6,6 +7,7 @@ mod commands;
 mod commands_ext;
 mod community;
 mod config;
+mod core;
 mod curseforge;
 mod diagnostics;
 mod download;
@@ -159,6 +161,10 @@ pub fn cli_test_terracotta() -> Result<String, String> {
     })
 }
 
+pub fn dump_rpc_contract() -> Result<String, String> {
+    serde_json::to_string_pretty(&rpc::methods_json()).map_err(|e| e.to_string())
+}
+
 /// 命令行入口：`glassmc --rpc`。给原生 UI 用的行式 JSON-RPC，不打开界面。
 pub fn run_rpc() -> Result<(), String> {
     rpc::serve()
@@ -183,7 +189,7 @@ pub fn run() {
         .setup(|app| {
             if let Some(win) = app.get_webview_window("main") {
                 let tier = glass::apply(&win);
-                println!("[glass] 窗口玻璃档位 = {tier}");
+                eprintln!("[glass] 窗口玻璃档位 = {tier}");
                 if let Some(state) = app.try_state::<glass::TierState>() {
                     if let Ok(mut slot) = state.0.lock() {
                         *slot = tier;

@@ -151,7 +151,7 @@ pub async fn install(
     prog.note("补齐加载器依赖");
     let outcome = install::install_version(app, &version_id, cfg).await?;
     if !outcome.failed.is_empty() {
-        println!("[loader] {} 个文件下载失败", outcome.failed.len());
+        eprintln!("[loader] {} 个文件下载失败", outcome.failed.len());
     }
     Ok(version_id)
 }

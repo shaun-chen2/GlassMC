@@ -15,6 +15,8 @@ public sealed class RpcClient : IDisposable
     private readonly JsonSerializerOptions _writeJson = new() { PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
 
     public bool IsRunning => _process is { HasExited: false };
+    /// 服务端通知（task.progress / game.log / game.exit 等），不带 id。
+    public event Action<string, JsonElement>? Notification;
 
     public void Start(string corePath)
     {
@@ -34,7 +36,11 @@ public sealed class RpcClient : IDisposable
         _input = _process.StandardInput;
         _input.AutoFlush = true;
         _ = Task.Run(ReadLoop);
-        _ = Task.Run(() => _process.StandardError.ReadLineAsync());
+        _ = Task.Run(async () =>
+        {
+            try { while (await _process.StandardError.ReadLineAsync() is { } line) Debug.WriteLine($"[core] {line}"); }
+            catch { }
+        });
     }
 
     private async Task ReadLoop()
@@ -51,7 +57,13 @@ public sealed class RpcClient : IDisposable
             {
                 using var doc = JsonDocument.Parse(line);
                 var root = doc.RootElement;
-                if (!root.TryGetProperty("id", out var idEl) || !idEl.TryGetInt32(out var id)) continue;
+                if (!root.TryGetProperty("id", out var idEl) || !idEl.TryGetInt32(out var id))
+                {
+                    var method = root.TryGetProperty("method", out var m0) ? m0.GetString() ?? "" : "";
+                    var pars = root.TryGetProperty("params", out var p0) ? p0.Clone() : default;
+                    Notification?.Invoke(method, pars);
+                    continue;
+                }
                 if (!_pending.TryRemove(id, out var tcs)) continue;
                 if (root.TryGetProperty("error", out var err))
                 {
@@ -76,7 +88,7 @@ public sealed class RpcClient : IDisposable
         _pending.Clear();
     }
 
-    public async Task<JsonElement> CallAsync(string method, object? parameters = null)
+    public async Task<JsonElement> CallAsync(string method, object? parameters = null, int timeoutMs = 20000)
     {
         if (_process == null || _input == null || _process.HasExited)
             throw new InvalidOperationException("核心进程未启动");
@@ -91,14 +103,15 @@ public sealed class RpcClient : IDisposable
             @params = parameters ?? new { }
         }, _writeJson);
         await _input.WriteLineAsync(payload);
-        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        if (timeoutMs <= 0) return await tcs.Task;
+        using var cts = new CancellationTokenSource(TimeSpan.FromMilliseconds(timeoutMs));
         using var _ = cts.Token.Register(() => tcs.TrySetException(new TimeoutException($"RPC 超时：{method}")));
         return await tcs.Task;
     }
 
-    public async Task<T> CallAsync<T>(string method, object? parameters = null)
+    public async Task<T> CallAsync<T>(string method, object? parameters = null, int timeoutMs = 20000)
     {
-        var el = await CallAsync(method, parameters);
+        var el = await CallAsync(method, parameters, timeoutMs);
         return el.Deserialize<T>(_json) ?? throw new InvalidOperationException("核心返回为空");
     }
 

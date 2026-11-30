@@ -80,7 +80,7 @@ pub async fn ensure(acc: &Account) -> Option<PathBuf> {
     }
     if !is_png(&file) {
         let _ = tokio::fs::remove_file(&file).await;
-        println!("[skin] 站点返回的不是图片：{url}");
+        eprintln!("[skin] 站点返回的不是图片：{url}");
         return None;
     }
     purge_stale(acc, &file);

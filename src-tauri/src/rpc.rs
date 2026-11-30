@@ -1,14 +1,17 @@
 //! 原生 UI 的本地 JSON-RPC 服务：`glassmc --rpc`。
 //!
-//! 四端（SwiftUI / AppKit / WinUI / GTK）都作为子进程拉起它，通过 stdin/stdout
-//! 一行一个 JSON 通信；不占端口、不需要鉴权，进程退出即结束。
-//! 这里只暴露启动器核心能力，重活仍然复用已有 domain 模块。
+//! 一行一个 JSON；响应与通知都从 `core::stdout` 单写者输出。读线程只解析请求，
+//! 实际执行放到独立线程，避免安装/下载这类长任务堵死心跳与取消。
 
-use std::io::{BufRead, Write};
+use std::io::BufRead;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::Arc;
+use std::time::Duration;
 
 use serde_json::{json, Value};
 
+use crate::core;
 use crate::{account, commands, config, game, java, launch, manifest, paths, theme};
 
 fn snapshot() -> Value {
@@ -56,8 +59,7 @@ fn launch_game(version_id: &str) -> Result<Value, String> {
     }
     let cfg = config::load();
     let acc = commands::resolve_account(&cfg);
-    let rt = tokio::runtime::Runtime::new().map_err(|e| e.to_string())?;
-    let built = rt.block_on(async {
+    let built = core::boot::runtime().block_on(async {
         let required = launch::required_java(version_id, &cfg).await;
         let java = java::best_for(required, &cfg.java_path)
             .ok_or_else(|| "没有找到可用的 Java，请先在设置里指定".to_string())?;
@@ -82,6 +84,34 @@ fn read_log(lines: usize) -> Result<Value, String> {
     Ok(json!({ "path": path.to_string_lossy(), "text": list.join("\n") }))
 }
 
+fn method_list() -> Value {
+    json!([
+        "ping",
+        "bootstrap",
+        "list_versions",
+        "list_accounts",
+        "list_java",
+        "get_config",
+        "save_config",
+        "add_offline_account",
+        "remove_account",
+        "set_active_account",
+        "launch",
+        "game_status",
+        "kill_game",
+        "read_log",
+        "theme_get",
+        "theme_save",
+        "theme_reset",
+        "theme_market_list",
+        "theme_market_get",
+        "rpc_methods",
+        "tasks_list",
+        "tasks_cancel",
+        "shutdown"
+    ])
+}
+
 fn dispatch(method: &str, params: &Value) -> Result<Value, (i64, String)> {
     let p = |k: &str| params.get(k).cloned().unwrap_or(Value::Null);
     let s = |k: &str| {
@@ -95,6 +125,9 @@ fn dispatch(method: &str, params: &Value) -> Result<Value, (i64, String)> {
     match method {
         "ping" => Ok(json!({"ok": true, "version": env!("CARGO_PKG_VERSION")})),
         "bootstrap" => Ok(snapshot()),
+        "rpc_methods" => Ok(method_list()),
+        "tasks_list" => Ok(json!([])),
+        "tasks_cancel" => Ok(json!({"ok": false, "reason": "当前没有可取消的任务"})),
         "list_versions" => Ok(json!(manifest::scan_installed())),
         "list_accounts" => Ok(json!(account::load_all())),
         "list_java" => Ok(json!(java::installed(&config::load().java_path))),
@@ -147,25 +180,45 @@ fn dispatch(method: &str, params: &Value) -> Result<Value, (i64, String)> {
             }
             Ok(json!({"ok": true}))
         }
-        "theme_market_list" => {
-            let rt = tokio::runtime::Runtime::new().map_err(|e| bad(e.to_string()))?;
-            rt.block_on(theme::theme_market_list()).map_err(bad)
-        }
-        "theme_market_get" => {
-            let rt = tokio::runtime::Runtime::new().map_err(|e| bad(e.to_string()))?;
-            rt.block_on(theme::theme_market_get(s("id"))).map_err(bad)
-        }
+        "theme_market_list" => core::boot::runtime()
+            .block_on(theme::theme_market_list())
+            .map_err(bad),
+        "theme_market_get" => core::boot::runtime()
+            .block_on(theme::theme_market_get(s("id")))
+            .map_err(bad),
         "shutdown" => Ok(json!({"ok": true, "shutdown": true})),
         _ => Err((-32601, format!("未知方法：{method}"))),
     }
 }
 
-/// 一行一个 JSON 请求；响应也是一行。错误放在 error 字段，不让客户端解析 stderr。
+fn handle(req: Value) -> (Value, bool) {
+    let id = req.get("id").cloned().unwrap_or(Value::Null);
+    let method = req.get("method").and_then(Value::as_str).unwrap_or("");
+    let params = req.get("params").cloned().unwrap_or_else(|| json!({}));
+    match dispatch(method, &params) {
+        Ok(v) => {
+            let shutdown = method == "shutdown";
+            (json!({"jsonrpc":"2.0","id":id,"result":v}), shutdown)
+        }
+        Err((code, msg)) => (
+            json!({"jsonrpc":"2.0","id":id,"error":{"code":code,"message":msg}}),
+            false,
+        ),
+    }
+}
+
+/// 一行一个 JSON 请求；响应可乱序，客户端按 id 匹配。每行都由单写者输出。
 pub fn serve() -> Result<(), String> {
+    core::boot::ensure_ready();
+
     let stdin = std::io::stdin();
-    let mut stdout = std::io::stdout();
-    let mut shutdown = false;
+    let running = Arc::new(AtomicBool::new(true));
+    let inflight = Arc::new(AtomicUsize::new(0));
+
     for line in stdin.lock().lines() {
+        if !running.load(Ordering::Relaxed) {
+            break;
+        }
         let line = match line {
             Ok(l) => l,
             Err(_) => break,
@@ -178,35 +231,41 @@ pub fn serve() -> Result<(), String> {
             Ok(v) => v,
             Err(e) => {
                 let resp = json!({"jsonrpc":"2.0","id":null,"error":{"code":-32700,"message":format!("JSON 解析失败：{e}")}});
-                writeln!(stdout, "{}", serde_json::to_string(&resp).unwrap()).ok();
-                stdout.flush().ok();
+                let _ = core::stdout::write_line(&resp);
                 continue;
             }
         };
-        let id = req.get("id").cloned().unwrap_or(Value::Null);
-        let method = req.get("method").and_then(Value::as_str).unwrap_or("");
-        let params = req.get("params").cloned().unwrap_or_else(|| json!({}));
-        let (result, error) = match dispatch(method, &params) {
-            Ok(v) => (Some(v), None),
-            Err((code, msg)) => (None, Some(json!({"code": code, "message": msg}))),
-        };
-        let resp = match (result, error) {
-            (Some(v), _) => {
-                if method == "shutdown" {
-                    shutdown = true;
-                }
-                json!({"jsonrpc":"2.0","id":id,"result":v})
-            }
-            (_, Some(e)) => json!({"jsonrpc":"2.0","id":id,"error":e}),
-            _ => unreachable!(),
-        };
-        writeln!(stdout, "{}", serde_json::to_string(&resp).unwrap()).ok();
-        stdout.flush().ok();
-        if shutdown {
+
+        // shutdown 必须先同步回包，否则主线程还阻塞在读 stdin，客户端会一直等。
+        if req.get("method").and_then(Value::as_str) == Some("shutdown") {
+            let (resp, _) = handle(req);
+            let _ = core::stdout::write_line(&resp);
+            running.store(false, Ordering::Relaxed);
             break;
         }
+
+        inflight.fetch_add(1, Ordering::Relaxed);
+        let running = running.clone();
+        let inflight = inflight.clone();
+        std::thread::spawn(move || {
+            let (resp, _shutdown) = handle(req);
+            let _ = core::stdout::write_line(&resp);
+            let _ = running;
+            inflight.fetch_sub(1, Ordering::Relaxed);
+        });
+    }
+
+    // 给正在执行的请求一点收尾时间，避免直接退出截断响应。
+    let deadline = std::time::Instant::now() + Duration::from_secs(3);
+    while inflight.load(Ordering::Relaxed) > 0 && std::time::Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(10));
     }
     Ok(())
+}
+
+/// 给 `--dump-contract` / CI 用的稳定方法清单。
+pub fn methods_json() -> Value {
+    method_list()
 }
 
 #[cfg(test)]

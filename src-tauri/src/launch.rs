@@ -708,12 +708,12 @@ pub async fn build_command(
                 match jar {
                     Some(jar) => {
                         args.push(crate::injector::agent_arg(&jar, &srv.normalized_base()));
-                        println!(
+                        eprintln!(
                             "[launch] 已挂载 authlib-injector：{}",
                             srv.normalized_base()
                         );
                     }
-                    None => println!("[launch] authlib-injector 不可用，外置登录皮肤无法同步"),
+                    None => eprintln!("[launch] authlib-injector 不可用，外置登录皮肤无法同步"),
                 }
             }
         }

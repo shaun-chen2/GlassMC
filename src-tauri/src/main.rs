@@ -48,6 +48,16 @@ fn main() {
         }
         return;
     }
+    if args.iter().any(|a| a == "--dump-contract") {
+        match glassmc_lib::dump_rpc_contract() {
+            Ok(text) => println!("{text}"),
+            Err(e) => {
+                eprintln!("失败：{e}");
+                std::process::exit(1);
+            }
+        }
+        return;
+    }
     // 原生 UI 的本地 JSON-RPC 服务端：不作为桌面应用启动
     if args.iter().any(|a| a == "--rpc") {
         if let Err(e) = glassmc_lib::run_rpc() {

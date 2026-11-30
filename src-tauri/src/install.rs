@@ -10,9 +10,10 @@ use serde_json::Value;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::Arc;
-use tauri::{AppHandle, Emitter};
+use tauri::AppHandle;
 
 use crate::config::Config;
+use crate::core::events::{sink_for, EventSink};
 use crate::download;
 use crate::launch;
 use crate::manifest;
@@ -25,7 +26,7 @@ pub struct Progress {
 }
 
 struct Inner {
-    app: Option<AppHandle>,
+    sink: Arc<dyn EventSink>,
     task: String,
     total: AtomicUsize,
     done: AtomicUsize,
@@ -36,9 +37,13 @@ struct Inner {
 
 impl Progress {
     pub fn new(app: Option<AppHandle>, task: impl Into<String>) -> Self {
+        Self::with_sink(sink_for(app), task)
+    }
+
+    pub fn with_sink(sink: Arc<dyn EventSink>, task: impl Into<String>) -> Self {
         Self {
             inner: Arc::new(Inner {
-                app,
+                sink,
                 task: task.into(),
                 total: AtomicUsize::new(0),
                 done: AtomicUsize::new(0),
@@ -79,22 +84,14 @@ impl Progress {
     }
 
     fn emit(&self, label: &str) {
-        let Some(app) = &self.inner.app else { return };
         let done = self.inner.done.load(Ordering::Relaxed) as f64;
         let total = self.inner.total.load(Ordering::Relaxed).max(1) as f64;
         let base = self.inner.base.load(Ordering::Relaxed) as f64 / 1000.0;
         let span = self.inner.span.load(Ordering::Relaxed) as f64 / 1000.0;
         let frac = (base + span * (done / total)).clamp(0.0, 1.0);
-        let _ = app.emit(
-            "progress",
-            serde_json::json!({
-                "task": self.inner.task,
-                "label": label,
-                "frac": frac,
-                "done": done as u64,
-                "total": total as u64,
-            }),
-        );
+        self.inner
+            .sink
+            .progress(&self.inner.task, label, frac, done as u64, total as u64);
     }
 }
 

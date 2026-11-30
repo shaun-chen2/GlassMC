@@ -8,13 +8,19 @@ final class RPCClient {
     private var buffer = Data()
     private var nextID = 1
     private var pending: [Int: (Result<Any, Error>) -> Void] = [:]
+    /// 服务端通知（task.progress / game.log / game.exit 等），不带 id。
+    var onNotification: (([String: Any]) -> Void)?
 
     init(corePath: String) {
         process.executableURL = URL(fileURLWithPath: corePath)
         process.arguments = ["--rpc"]
         process.standardInput = stdin
         process.standardOutput = stdout
-        process.standardError = FileHandle.nullDevice
+        let stderr = Pipe()
+        process.standardError = stderr
+        stderr.fileHandleForReading.readabilityHandler = { handle in
+            _ = handle.availableData // 必须持续排空，避免 stderr 管道写满阻塞核心
+        }
         stdout.fileHandleForReading.readabilityHandler = { [weak self] handle in
             let data = handle.availableData
             if data.isEmpty { return }
@@ -36,8 +42,16 @@ final class RPCClient {
             let line = buffer.prefix(upTo: idx)
             buffer.removeSubrange(0...idx)
             guard !line.isEmpty,
-                  let obj = try? JSONSerialization.jsonObject(with: Data(line)) as? [String: Any],
-                  let id = obj["id"] as? Int else { continue }
+                  let obj = try? JSONSerialization.jsonObject(with: Data(line)) as? [String: Any] else { continue }
+            if obj["id"] == nil {
+                let payload = obj["params"] as? [String: Any] ?? [:]
+                let method = obj["method"] as? String ?? ""
+                DispatchQueue.main.async { [weak self] in
+                    self?.onNotification?(["method": method, "params": payload])
+                }
+                continue
+            }
+            guard let id = obj["id"] as? Int else { continue }
             let cb = pending.removeValue(forKey: id)
             if let error = obj["error"] as? [String: Any] {
                 cb?(.failure(RPCError.message(error["message"] as? String ?? "未知错误")))
@@ -47,10 +61,16 @@ final class RPCClient {
         }
     }
 
-    func call(_ method: String, _ params: [String: Any] = [:], completion: @escaping (Result<Any, Error>) -> Void) {
+    func call(_ method: String, _ params: [String: Any] = [:], timeout: TimeInterval = 30, completion: @escaping (Result<Any, Error>) -> Void) {
         let id = nextID
         nextID += 1
         pending[id] = completion
+        if timeout > 0 {
+            DispatchQueue.global().asyncAfter(deadline: .now() + timeout) { [weak self] in
+                guard let self = self, let cb = self.pending.removeValue(forKey: id) else { return }
+                cb(.failure(RPCError.message("RPC 超时：\(method)")))
+            }
+        }
         send(method, params, id: id) { [weak self] result in
             if case .failure(let e) = result { self?.pending.removeValue(forKey: id); completion(.failure(e)) }
         }

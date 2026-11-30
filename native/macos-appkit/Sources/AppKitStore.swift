@@ -17,9 +17,20 @@ final class AppKitStore {
     var onChange: (() -> Void)?
     var onPreview: (() -> Void)?
     private let rpc: RPCClient
+    private var pollTimer: Timer?
 
     init() {
         rpc = RPCClient(corePath: AppKitStore.findCore())
+        pollTimer = Timer.scheduledTimer(withTimeInterval: 2.0, repeats: true) { [weak self] _ in
+            guard let self = self else { return }
+            self.rpc.call("game_status") { result in
+                guard case .success(let any) = result,
+                      let d = any as? [String: Any], let run = d["running"] as? Bool,
+                      run != self.running else { return }
+                self.running = run
+                self.changed()
+            }
+        }
     }
 
     static func findCore() -> String {
