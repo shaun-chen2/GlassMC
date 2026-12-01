@@ -135,7 +135,7 @@ fn start_install(version_id: String) -> Result<Value, (i64, String)> {
         return Err((-32602, "versionId 不能为空".into()));
     }
     let task_id = crate::core::tasks::new_id("install");
-    let cancel = crate::core::tasks::register(&task_id);
+    let cancel = crate::core::tasks::register(&task_id, "install_start");
     let sink = std::sync::Arc::new(RpcSink {
         task_id: task_id.clone(),
     });
@@ -148,18 +148,20 @@ fn start_install(version_id: String) -> Result<Value, (i64, String)> {
             res = fut => {
                 match res {
                     Ok(outcome) => {
+                        crate::core::tasks::finish(&id_for_task, "done", None);
                         task_notify("task.done", &id_for_task, serde_json::to_value(outcome).unwrap_or(Value::Null));
                     }
                     Err(e) => {
+                        crate::core::tasks::finish(&id_for_task, "error", Some(&e));
                         task_notify("task.error", &id_for_task, json!({"code": -32000, "message": e}));
                     }
                 }
             }
             _ = crate::core::tasks::wait_cancelled(cancel.clone()) => {
+                crate::core::tasks::finish(&id_for_task, "cancelled", Some("已取消"));
                 task_notify("task.error", &id_for_task, json!({"code": -32010, "message": "已取消"}));
             }
         }
-        crate::core::tasks::remove(&id_for_task);
     });
     Ok(json!({"taskId": task_id}))
 }
@@ -178,7 +180,13 @@ fn dispatch(method: &str, params: &Value) -> Result<Value, (i64, String)> {
         "ping" => Ok(json!({"ok": true, "version": env!("CARGO_PKG_VERSION")})),
         "bootstrap" => Ok(snapshot()),
         "rpc_methods" => Ok(method_list()),
-        "tasks_list" => Ok(json!(crate::core::tasks::list())),
+        "tasks_list" => {
+            serde_json::to_value(crate::core::tasks::list()).map_err(|e| bad(e.to_string()))
+        }
+        "task_status" => match crate::core::tasks::info(&s("taskId")) {
+            Some(info) => serde_json::to_value(info).map_err(|e| bad(e.to_string())),
+            None => Err(bad("没有这个任务".into())),
+        },
         "tasks_cancel" => {
             let id = s("taskId");
             Ok(json!({"ok": crate::core::tasks::cancel(&id), "taskId": id}))

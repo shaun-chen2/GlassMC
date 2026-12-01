@@ -37,9 +37,15 @@ typedef struct {
     double alpha_card;
     double sidebar_w;
     double radius;
+    JsonArray *remote_versions;
+    char *install_task;
+    GtkWidget *install_bar;
+    GtkWidget *install_label;
+    guint install_poll;
 } App;
 
 static void rebuild(App *a);
+static void build_install(App *a);
 static char *theme_json_string(App *a);
 static GtkWidget *card(GtkWidget *child);
 static GtkWidget *label(const char *text, int size, gboolean bold);
@@ -80,7 +86,7 @@ static gboolean rpc_start(App *a) {
     return TRUE;
 }
 
-static JsonObject *rpc_call(App *a, const char *method, const char *params) {
+static JsonNode *rpc_call_node(App *a, const char *method, const char *params) {
     if (!a->input || !a->output) return NULL;
     static int next_id = 1;
     int id = next_id++;
@@ -98,7 +104,7 @@ static JsonObject *rpc_call(App *a, const char *method, const char *params) {
         g_mutex_unlock(&a->lock);
         return NULL;
     }
-    JsonObject *result = NULL;
+    JsonNode *result = NULL;
     while (TRUE) {
         gsize len = 0;
         char *line = g_data_input_stream_read_line(a->output, &len, NULL, &err);
@@ -115,8 +121,7 @@ static JsonObject *rpc_call(App *a, const char *method, const char *params) {
                         g_printerr("RPC 错误：%s\n", e ? json_object_get_string_member(e, "message") : "unknown");
                     } else if (json_object_has_member(obj, "result")) {
                         JsonNode *node = json_object_get_member(obj, "result");
-                        if (node && JSON_NODE_HOLDS_OBJECT(node))
-                            result = json_object_ref(json_node_get_object(node));
+                        if (node) result = json_node_copy(node);
                     }
                     g_object_unref(p);
                     g_free(line);
@@ -130,6 +135,15 @@ static JsonObject *rpc_call(App *a, const char *method, const char *params) {
     if (err) g_error_free(err);
     g_mutex_unlock(&a->lock);
     return result;
+}
+
+static JsonObject *rpc_call(App *a, const char *method, const char *params) {
+    JsonNode *node = rpc_call_node(a, method, params);
+    if (!node) return NULL;
+    JsonObject *o = NULL;
+    if (JSON_NODE_HOLDS_OBJECT(node)) o = json_object_ref(json_node_get_object(node));
+    json_node_unref(node);
+    return o;
 }
 
 static const char *jstr(JsonObject *o, const char *key) {
@@ -315,6 +329,159 @@ static void build_home(App *a) {
     gtk_widget_set_size_request(scroll, -1, 170);
     gtk_box_append(GTK_BOX(logbox), scroll);
     gtk_box_append(GTK_BOX(a->page_host), card(logbox));
+}
+
+static void load_remote_data(App *a) {
+    JsonNode *node = rpc_call_node(a, "versions_remote", "{\"includeSnapshots\":false}");
+    if (node) {
+        if (JSON_NODE_HOLDS_ARRAY(node)) {
+            if (a->remote_versions) json_array_unref(a->remote_versions);
+            a->remote_versions = json_array_ref(json_node_get_array(node));
+        }
+        json_node_unref(node);
+    }
+}
+
+static gboolean load_remote_idle(gpointer data) {
+    App *a = data;
+    load_remote_data(a);
+    rebuild(a);
+    return G_SOURCE_REMOVE;
+}
+
+static void on_load_remote(GtkButton *b, gpointer data) {
+    (void)b;
+    App *a = data;
+    load_remote_data(a);
+    rebuild(a);
+}
+
+static gboolean poll_install(gpointer data) {
+    App *a = data;
+    if (!a->install_task) { a->install_poll = 0; return G_SOURCE_REMOVE; }
+    char *params = g_strdup_printf("{\"taskId\":\"%s\"}", a->install_task);
+    JsonObject *r = rpc_call(a, "task_status", params);
+    g_free(params);
+    if (r) {
+        const char *status = jstr(r, "status");
+        const char *label = jstr(r, "label");
+        double frac = json_object_has_member(r, "frac") ? json_object_get_double_member(r, "frac") : 0;
+        if (a->install_bar) gtk_progress_bar_set_fraction(GTK_PROGRESS_BAR(a->install_bar), CLAMP(frac, 0, 1));
+        if (a->install_label) gtk_label_set_text(GTK_LABEL(a->install_label), *label ? label : "正在安装…");
+        if (g_strcmp0(status, "done") == 0 || g_strcmp0(status, "error") == 0 || g_strcmp0(status, "cancelled") == 0) {
+            g_free(a->install_task); a->install_task = NULL;
+            json_object_unref(r);
+            a->install_poll = 0;
+            rebuild(a);
+            return G_SOURCE_REMOVE;
+        }
+        json_object_unref(r);
+    }
+    return G_SOURCE_CONTINUE;
+}
+
+static void on_install(GtkButton *b, gpointer data) {
+    App *a = data;
+    const char *vid = g_object_get_data(G_OBJECT(b), "vid");
+    if (!vid || a->install_task) return;
+    char *params = g_strdup_printf("{\"versionId\":\"%s\"}", vid);
+    JsonObject *r = rpc_call(a, "install_start", params);
+    g_free(params);
+    if (r) {
+        const char *tid = jstr(r, "taskId");
+        if (*tid) {
+            g_free(a->install_task); a->install_task = g_strdup(tid);
+            if (a->install_poll) g_source_remove(a->install_poll);
+            a->install_poll = g_timeout_add(500, poll_install, a);
+        }
+        json_object_unref(r);
+        rebuild(a);
+    }
+}
+
+static void on_cancel_install(GtkButton *b, gpointer data) {
+    (void)b;
+    App *a = data;
+    if (!a->install_task) return;
+    char *params = g_strdup_printf("{\"taskId\":\"%s\"}", a->install_task);
+    JsonObject *r = rpc_call(a, "tasks_cancel", params);
+    g_free(params);
+    if (r) json_object_unref(r);
+}
+
+static void build_install(App *a) {
+    a->install_bar = NULL;
+    a->install_label = NULL;
+    gboolean need_remote = a->remote_versions == NULL;
+    if (need_remote) g_idle_add(load_remote_idle, a);
+    GtkWidget *box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 8);
+    GtkWidget *head = gtk_box_new(GTK_ORIENTATION_VERTICAL, 2);
+    gtk_box_append(GTK_BOX(head), label("安装游戏", 18, TRUE));
+    gtk_box_append(GTK_BOX(head), label("从官方清单读取正式版；安装由共享核心执行，四端同一套下载与校验。", 10, FALSE));
+    GtkWidget *actions = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
+    GtkWidget *refresh = gtk_button_new_with_label("刷新远程版本");
+    g_signal_connect(refresh, "clicked", G_CALLBACK(on_load_remote), a);
+    gtk_box_append(GTK_BOX(actions), refresh);
+    guint n = a->remote_versions ? json_array_get_length(a->remote_versions) : 0;
+    char *count = g_strdup_printf("%u 个正式版", n);
+    gtk_box_append(GTK_BOX(actions), label(count, 10, FALSE));
+    g_free(count);
+    gtk_box_append(GTK_BOX(head), actions);
+    gtk_box_append(GTK_BOX(box), card(head));
+
+    if (a->install_task) {
+        GtkWidget *pb = gtk_box_new(GTK_ORIENTATION_VERTICAL, 4);
+        GtkWidget *pr = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
+        gtk_box_append(GTK_BOX(pr), label("正在安装", 12, TRUE));
+        GtkWidget *cancel = gtk_button_new_with_label("取消");
+        g_signal_connect(cancel, "clicked", G_CALLBACK(on_cancel_install), a);
+        gtk_box_append(GTK_BOX(pr), cancel);
+        gtk_box_append(GTK_BOX(pb), pr);
+        a->install_bar = gtk_progress_bar_new();
+        gtk_progress_bar_set_fraction(GTK_PROGRESS_BAR(a->install_bar), 0);
+        gtk_box_append(GTK_BOX(pb), a->install_bar);
+        a->install_label = label("准备安装…", 10, FALSE);
+        gtk_box_append(GTK_BOX(pb), a->install_label);
+        gtk_box_append(GTK_BOX(box), card(pb));
+    }
+
+    GtkWidget *list = gtk_box_new(GTK_ORIENTATION_VERTICAL, 3);
+    gtk_box_append(GTK_BOX(list), label("正式版", 12, TRUE));
+    if (!a->remote_versions || n == 0) {
+        gtk_box_append(GTK_BOX(list), label("还没有读取清单。", 10, FALSE));
+    } else {
+        JsonObject *boot = a->boot;
+        JsonArray *installed = boot && json_object_has_member(boot, "installed") ? json_object_get_array_member(boot, "installed") : NULL;
+        guint limit = n < 80 ? n : 80;
+        for (guint i = 0; i < limit; i++) {
+            JsonObject *v = json_array_get_object_element(a->remote_versions, i);
+            const char *id = jstr(v, "id");
+            GtkWidget *row = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
+            gtk_box_append(GTK_BOX(row), label(id, 11, FALSE));
+            GtkWidget *sp = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
+            gtk_widget_set_hexpand(sp, TRUE);
+            gtk_box_append(GTK_BOX(row), sp);
+            gboolean has = FALSE;
+            if (installed) {
+                for (guint k = 0; k < json_array_get_length(installed); k++) {
+                    JsonObject *iv = json_array_get_object_element(installed, k);
+                    if (g_strcmp0(jstr(iv, "id"), id) == 0) { has = TRUE; break; }
+                }
+            }
+            if (has) {
+                gtk_box_append(GTK_BOX(row), label("已安装", 9, FALSE));
+            } else {
+                GtkWidget *ib = gtk_button_new_with_label("安装");
+                g_object_set_data_full(G_OBJECT(ib), "vid", g_strdup(id), g_free);
+                g_signal_connect(ib, "clicked", G_CALLBACK(on_install), a);
+                gtk_widget_set_sensitive(ib, a->install_task == NULL);
+                gtk_box_append(GTK_BOX(row), ib);
+            }
+            gtk_box_append(GTK_BOX(list), row);
+        }
+    }
+    gtk_box_append(GTK_BOX(box), card(list));
+    gtk_box_append(GTK_BOX(a->page_host), box);
 }
 
 static void build_versions(App *a) {
@@ -568,6 +735,7 @@ static void rebuild(App *a) {
     const char *page = g_object_get_data(G_OBJECT(a->page_host), "page");
     if (!page) page = "home";
     if (g_strcmp0(page, "versions") == 0) build_versions(a);
+    else if (g_strcmp0(page, "install") == 0) build_install(a);
     else if (g_strcmp0(page, "accounts") == 0) build_accounts(a);
     else if (g_strcmp0(page, "settings") == 0) build_settings(a);
     else if (g_strcmp0(page, "theme") == 0) build_theme(a);
@@ -682,8 +850,8 @@ static void build_sidebar(App *a, GtkWidget *root) {
     gtk_widget_set_margin_top(brand, 14);
     gtk_widget_set_margin_start(brand, 12);
     gtk_box_append(GTK_BOX(side), brand);
-    const char *items[][2] = {{"首页", "home"}, {"版本", "versions"}, {"账号", "accounts"}, {"设置", "settings"}, {"外观", "theme"}};
-    for (int i = 0; i < 5; i++) {
+    const char *items[][2] = {{"首页", "home"}, {"版本", "versions"}, {"安装", "install"}, {"账号", "accounts"}, {"设置", "settings"}, {"外观", "theme"}};
+    for (int i = 0; i < 6; i++) {
         GtkWidget *b = gtk_button_new_with_label(items[i][0]);
         gtk_widget_set_halign(b, GTK_ALIGN_FILL);
         gtk_widget_add_css_class(b, "nav");

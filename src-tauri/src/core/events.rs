@@ -40,6 +40,7 @@ pub struct RpcSink {
 #[allow(dead_code)]
 impl EventSink for RpcSink {
     fn progress(&self, _task: &str, label: &str, frac: f64, done: u64, total: u64) {
+        crate::core::tasks::update_progress(&self.task_id, label, frac, done, total);
         let ev = serde_json::json!({
             "jsonrpc": "2.0",
             "method": "task.progress",
