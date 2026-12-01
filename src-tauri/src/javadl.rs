@@ -7,6 +7,7 @@
 use serde::Serialize;
 use std::path::{Path, PathBuf};
 
+use crate::core::events::{sink_for, EventSink};
 use crate::download;
 use crate::install::Progress;
 use crate::java::{self, JavaInstall};
@@ -109,7 +110,15 @@ pub async fn install(
     feature: u32,
     mirror: &str,
 ) -> Result<JavaInstall, String> {
-    let prog = Progress::new(app, format!("java:{feature}"));
+    install_with_sink(sink_for(app), feature, mirror).await
+}
+
+pub async fn install_with_sink(
+    sink: std::sync::Arc<dyn EventSink>,
+    feature: u32,
+    mirror: &str,
+) -> Result<JavaInstall, String> {
+    let prog = Progress::with_sink(sink, format!("java:{feature}"));
     prog.note(&format!("查询 Java {feature} 发行包"));
 
     // Apple Silicon 上 JDK 8/11 可能没有原生架构，回退 x64

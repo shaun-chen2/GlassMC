@@ -166,6 +166,86 @@ fn start_install(version_id: String) -> Result<Value, (i64, String)> {
     Ok(json!({"taskId": task_id}))
 }
 
+fn start_loader(
+    kind: String,
+    game: String,
+    loader_version: String,
+) -> Result<Value, (i64, String)> {
+    if kind.trim().is_empty() || game.trim().is_empty() || loader_version.trim().is_empty() {
+        return Err((-32602, "kind/game/loaderVersion 不能为空".into()));
+    }
+    let task_id = crate::core::tasks::new_id("loader");
+    let cancel = crate::core::tasks::register(&task_id, "loader_install_start");
+    let sink = std::sync::Arc::new(RpcSink {
+        task_id: task_id.clone(),
+    });
+    task_notify(
+        "task.started",
+        &task_id,
+        json!({"method": "loader_install_start"}),
+    );
+    let cfg = config::load();
+    let id_for_task = task_id.clone();
+    crate::core::boot::runtime().spawn(async move {
+        let fut = loader::install_with_sink(sink, &kind, &game, &loader_version, &cfg);
+        tokio::select! {
+            res = fut => match res {
+                Ok(version_id) => {
+                    crate::core::tasks::finish(&id_for_task, "done", None);
+                    task_notify("task.done", &id_for_task, json!({"versionId": version_id}));
+                }
+                Err(e) => {
+                    crate::core::tasks::finish(&id_for_task, "error", Some(&e));
+                    task_notify("task.error", &id_for_task, json!({"code": -32000, "message": e}));
+                }
+            },
+            _ = crate::core::tasks::wait_cancelled(cancel.clone()) => {
+                crate::core::tasks::finish(&id_for_task, "cancelled", Some("已取消"));
+                task_notify("task.error", &id_for_task, json!({"code": -32010, "message": "已取消"}));
+            }
+        }
+    });
+    Ok(json!({"taskId": task_id}))
+}
+
+fn start_java(feature: u32) -> Result<Value, (i64, String)> {
+    if feature == 0 {
+        return Err((-32602, "feature 不合法".into()));
+    }
+    let task_id = crate::core::tasks::new_id("java");
+    let cancel = crate::core::tasks::register(&task_id, "java_install_start");
+    let sink = std::sync::Arc::new(RpcSink {
+        task_id: task_id.clone(),
+    });
+    task_notify(
+        "task.started",
+        &task_id,
+        json!({"method": "java_install_start"}),
+    );
+    let cfg = config::load();
+    let id_for_task = task_id.clone();
+    crate::core::boot::runtime().spawn(async move {
+        let fut = javadl::install_with_sink(sink, feature, &cfg.java_mirror);
+        tokio::select! {
+            res = fut => match res {
+                Ok(java) => {
+                    crate::core::tasks::finish(&id_for_task, "done", None);
+                    task_notify("task.done", &id_for_task, serde_json::to_value(java).unwrap_or(Value::Null));
+                }
+                Err(e) => {
+                    crate::core::tasks::finish(&id_for_task, "error", Some(&e));
+                    task_notify("task.error", &id_for_task, json!({"code": -32000, "message": e}));
+                }
+            },
+            _ = crate::core::tasks::wait_cancelled(cancel.clone()) => {
+                crate::core::tasks::finish(&id_for_task, "cancelled", Some("已取消"));
+                task_notify("task.error", &id_for_task, json!({"code": -32010, "message": "已取消"}));
+            }
+        }
+    });
+    Ok(json!({"taskId": task_id}))
+}
+
 fn dispatch(method: &str, params: &Value) -> Result<Value, (i64, String)> {
     let p = |k: &str| params.get(k).cloned().unwrap_or(Value::Null);
     let s = |k: &str| {
@@ -192,6 +272,15 @@ fn dispatch(method: &str, params: &Value) -> Result<Value, (i64, String)> {
             Ok(json!({"ok": crate::core::tasks::cancel(&id), "taskId": id}))
         }
         "install_start" => start_install(s("versionId")),
+        "loader_install_start" => start_loader(s("kind"), s("game"), s("loaderVersion")),
+        "java_install_start" => {
+            start_java(params.get("feature").and_then(Value::as_u64).unwrap_or(0) as u32)
+        }
+        "java_remove" => {
+            javadl::remove(params.get("feature").and_then(Value::as_u64).unwrap_or(0) as u32)
+                .map_err(bad)?;
+            Ok(json!({"ok": true}))
+        }
         "versions_remote" | "list_remote" => {
             let cfg = config::load();
             let include_snapshots = params

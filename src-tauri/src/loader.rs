@@ -3,6 +3,7 @@
 use std::path::PathBuf;
 
 use crate::config::Config;
+use crate::core::events::{sink_for, EventSink};
 use crate::download;
 use crate::install::{self, Progress};
 use crate::java;
@@ -139,7 +140,17 @@ pub async fn install(
     loader_version: &str,
     cfg: &Config,
 ) -> Result<String, String> {
-    let prog = Progress::new(app.clone(), format!("loader:{kind}"));
+    install_with_sink(sink_for(app), kind, game, loader_version, cfg).await
+}
+
+pub async fn install_with_sink(
+    sink: std::sync::Arc<dyn EventSink>,
+    kind: &str,
+    game: &str,
+    loader_version: &str,
+    cfg: &Config,
+) -> Result<String, String> {
+    let prog = Progress::with_sink(sink.clone(), format!("loader:{kind}"));
     prog.note(&format!("准备安装 {} {}", display(kind), loader_version));
 
     let version_id = if kind == "fabric" || kind == "quilt" {
@@ -149,7 +160,7 @@ pub async fn install(
     };
 
     prog.note("补齐加载器依赖");
-    let outcome = install::install_version(app, &version_id, cfg).await?;
+    let outcome = install::install_version_with_sink(sink, &version_id, cfg).await?;
     if !outcome.failed.is_empty() {
         eprintln!("[loader] {} 个文件下载失败", outcome.failed.len());
     }
