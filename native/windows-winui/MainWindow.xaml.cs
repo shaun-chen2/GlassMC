@@ -19,6 +19,12 @@ public sealed partial class MainWindow : Window
     private bool _running;
     private bool _busy;
     private ThemeInfo _activeTheme = ThemeInfo.Default();
+    private readonly List<RemoteVersion> _remote = new();
+    private bool _remoteLoading;
+    private string? _installTask;
+    private double _installProgress;
+    private string _installLabel = "";
+    private string? _installVersion;
 
     private SolidColorBrush CardBrush => new(WithAlpha(ParseColor(_activeTheme.Colors?.Card ?? "#FFFFFF"), _activeTheme.Alpha?.Card ?? 0.062));
     private SolidColorBrush BorderBrush => new(WithAlpha(ParseColor(_activeTheme.Colors?.Border ?? "#88B4DC"), _activeTheme.Alpha?.Border ?? 0.17));
@@ -31,6 +37,7 @@ public sealed partial class MainWindow : Window
         Title = "GlassMC · WinUI 3";
         try { AppWindow.Resize(new SizeInt32(1180, 780)); } catch { }
         try { SystemBackdrop = new MicaBackdrop(); } catch { }
+        _rpc.Notification += (method, p) => Ui(() => OnTask(method, p));
         RootGrid.Loaded += async (_, _) => await StartAsync();
     }
 
@@ -98,6 +105,7 @@ public sealed partial class MainWindow : Window
         switch (CurrentPage)
         {
             case "versions": RenderVersions(); break;
+            case "install": RenderInstall(); break;
             case "accounts": RenderAccounts(); break;
             case "settings": RenderSettings(); break;
             case "theme": RenderTheme(); break;
@@ -233,6 +241,126 @@ public sealed partial class MainWindow : Window
     private async Task SaveVersionAsync(string id)
     {
         try { await _rpc.CallAsync("save_config", new Dictionary<string, object> { ["patch"] = new Dictionary<string, object> { ["lastVersion"] = id } }); } catch { }
+    }
+
+    private void RenderInstall()
+    {
+        var head = new StackPanel { Spacing = 4 };
+        head.Children.Add(Text("安装游戏", 18, true));
+        head.Children.Add(Text("从官方清单读取正式版；安装由共享核心执行，四端同一套下载与校验。", 10.5, false, DimBrush));
+        var actions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
+        var refresh = new Button { Content = "刷新远程版本" };
+        refresh.Click += async (_, _) => await LoadRemoteAsync();
+        actions.Children.Add(refresh);
+        if (_remoteLoading) actions.Children.Add(new ProgressRing { IsActive = true, Width = 20, Height = 20 });
+        actions.Children.Add(Text($"{_remote.Count} 个正式版", 10, false, DimBrush));
+        head.Children.Add(actions);
+        PageHost.Children.Add(Card(head));
+
+        if (_installTask != null || _installProgress > 0)
+        {
+            var box = new StackPanel { Spacing = 6 };
+            var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
+            row.Children.Add(Text(_installTask == null ? "安装结束" : "正在安装", 12, true));
+            if (_installTask != null)
+            {
+                var cancel = new Button { Content = "取消" };
+                cancel.Click += async (_, _) => await CancelInstallAsync();
+                row.Children.Add(cancel);
+            }
+            box.Children.Add(row);
+            box.Children.Add(new ProgressBar { Value = Math.Clamp(_installProgress, 0, 1) * 100, Maximum = 100, Width = 380, HorizontalAlignment = HorizontalAlignment.Left });
+            box.Children.Add(Text(_installLabel, 10, false, DimBrush));
+            PageHost.Children.Add(Card(box));
+        }
+
+        var list = new StackPanel { Spacing = 4 };
+        list.Children.Add(Text("正式版", 12, true));
+        if (_remote.Count == 0)
+        {
+            list.Children.Add(Text(_remoteLoading ? "正在读取版本清单…" : "还没有读取清单。", 10.5, false, DimBrush));
+            if (!_remoteLoading) _ = LoadRemoteAsync();
+        }
+        else
+        {
+            foreach (var v in _remote.Take(80))
+            {
+                var row = new Grid { ColumnSpacing = 8 };
+                row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+                row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+                var info = new StackPanel { Spacing = 1 };
+                info.Children.Add(Text(v.Id, 11, true));
+                info.Children.Add(Text(v.Kind, 9, false, DimBrush));
+                row.Children.Add(info);
+                if (_boot?.Installed.Any(x => x.Id == v.Id) == true)
+                {
+                    var done = Text("已安装", 9.5, false, DimBrush);
+                    Grid.SetColumn(done, 1); row.Children.Add(done);
+                }
+                else
+                {
+                    var btn = new Button { Content = "安装", Tag = v.Id, IsEnabled = _installTask == null };
+                    btn.Click += async (_, _) => await StartInstallAsync(v.Id);
+                    Grid.SetColumn(btn, 1); row.Children.Add(btn);
+                }
+                list.Children.Add(row);
+            }
+        }
+        PageHost.Children.Add(Card(list));
+    }
+
+    private async Task LoadRemoteAsync()
+    {
+        if (_remoteLoading || _remote.Count > 0) return;
+        _remoteLoading = true;
+        RenderPage();
+        try
+        {
+            var list = await _rpc.CallAsync<List<RemoteVersion>>("versions_remote", new Dictionary<string, object> { ["includeSnapshots"] = false }, 90000);
+            _remote.Clear(); _remote.AddRange(list);
+        }
+        catch (Exception ex) { _installLabel = "远程版本读取失败：" + ex.Message; }
+        _remoteLoading = false;
+        RenderPage();
+    }
+
+    private async Task StartInstallAsync(string id)
+    {
+        if (_installTask != null) return;
+        _installProgress = 0; _installLabel = "准备安装 " + id; _installVersion = id;
+        try
+        {
+            var res = await _rpc.CallAsync("install_start", new Dictionary<string, object> { ["versionId"] = id });
+            if (res.TryGetProperty("taskId", out var tid)) _installTask = tid.GetString();
+            RenderPage();
+        }
+        catch (Exception ex) { _installLabel = "安装启动失败：" + ex.Message; RenderPage(); }
+    }
+
+    private async Task CancelInstallAsync()
+    {
+        if (_installTask is not { } tid) return;
+        try { await _rpc.CallAsync("tasks_cancel", new Dictionary<string, object> { ["taskId"] = tid }); } catch { }
+    }
+
+    private void OnTask(string method, JsonElement p)
+    {
+        if (!p.TryGetProperty("taskId", out var idEl) || idEl.GetString() != _installTask) return;
+        if (method == "task.progress")
+        {
+            if (p.TryGetProperty("frac", out var f) && f.TryGetDouble(out var frac)) _installProgress = frac;
+            if (p.TryGetProperty("label", out var l)) _installLabel = l.GetString() ?? _installLabel;
+            RenderPage();
+        }
+        else if (method == "task.done")
+        {
+            _installProgress = 1; _installLabel = "安装完成"; _installTask = null; _ = StartAsync(); RenderPage();
+        }
+        else if (method == "task.error")
+        {
+            _installLabel = "安装失败：" + (p.TryGetProperty("message", out var m) ? m.GetString() : "未知错误");
+            _installTask = null; RenderPage();
+        }
     }
 
     private void RenderAccounts()

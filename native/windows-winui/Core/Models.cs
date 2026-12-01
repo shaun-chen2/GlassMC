@@ -2,6 +2,13 @@ using System.Text.Json.Serialization;
 
 namespace GlassMC.Core;
 
+public sealed class RemoteVersion
+{
+    public string Id { get; set; } = "";
+    public string Kind { get; set; } = "release";
+    public string Url { get; set; } = "";
+}
+
 public sealed class InstalledVersion
 {
     public string Id { get; set; } = "";
