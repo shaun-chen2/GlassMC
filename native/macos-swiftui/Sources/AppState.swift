@@ -43,6 +43,7 @@ final class AppState: ObservableObject {
     @Published var installTask: String?
     @Published var installProgress: Double = 0
     @Published var installLabel = ""
+    @Published var javaCandidates: [JavaCandidate] = []
 
     private var rpc: RPCClient?
     private var timer: Timer?
@@ -138,6 +139,33 @@ final class AppState: ObservableObject {
                     }
                 case .failure(let e):
                     self.status = "远程版本读取失败：\(e.localizedDescription)"
+                }
+            }
+        }
+    }
+
+    func loadJavaCandidates() {
+        guard javaCandidates.isEmpty else { return }
+        rpc?.call("java_candidates") { [weak self] result in
+            DispatchQueue.main.async {
+                guard let self = self else { return }
+                if case .success(let any) = result, let list = try? decodeJSON(any, [JavaCandidate].self) {
+                    self.javaCandidates = list
+                }
+            }
+        }
+    }
+
+    func installJava(_ feature: Int) {
+        guard installTask == nil else { return }
+        installProgress = 0
+        installLabel = "准备安装 Java \(feature)"
+        rpc?.call("java_install_start", ["feature": feature], timeout: 30) { [weak self] result in
+            DispatchQueue.main.async {
+                guard let self = self else { return }
+                if case .success(let any) = result, let d = any as? [String: Any], let tid = d["taskId"] as? String {
+                    self.installTask = tid
+                    self.status = "正在安装 Java \(feature)"
                 }
             }
         }

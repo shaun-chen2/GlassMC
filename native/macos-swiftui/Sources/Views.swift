@@ -735,6 +735,37 @@ struct InstallView: View {
                 }
             }
         }
-        .onAppear { app.loadRemote() }
+        GlassCard(app: app) {
+            VStack(alignment: .leading, spacing: 6) {
+                Text("Java 运行环境").font(.system(size: 12.5, weight: .semibold)).foregroundStyle(app.textColor)
+                if let java = app.boot?.java, !java.isEmpty {
+                    ForEach(java) { j in
+                        HStack {
+                            Text("Java \(j.version)").font(.system(size: 11)).foregroundStyle(app.textColor)
+                            Text(j.vendor).font(.system(size: 10)).foregroundStyle(app.dimText)
+                            Spacer()
+                            Text(j.path).font(.system(size: 9, design: .monospaced)).foregroundStyle(app.dimText).lineLimit(1)
+                        }
+                    }
+                } else {
+                    Text("还没有检测到 Java。").font(.system(size: 10.5)).foregroundStyle(app.dimText)
+                }
+                HStack(spacing: 6) {
+                    ForEach(app.javaCandidates) { c in
+                        Button(c.installed ? "Java \(c.feature) 已装" : "安装 Java \(c.feature)") {
+                            app.installJava(c.feature)
+                        }
+                        .buttonStyle(.borderless)
+                        .font(.system(size: 10.5))
+                        .foregroundStyle(c.installed ? app.dimText : app.accent)
+                        .disabled(c.installed || app.installTask != nil)
+                    }
+                }
+            }
+        }
+        .onAppear {
+            app.loadRemote()
+            app.loadJavaCandidates()
+        }
     }
 }

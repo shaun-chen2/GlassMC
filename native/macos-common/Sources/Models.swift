@@ -23,6 +23,13 @@ struct Account: Decodable, Identifiable {
     var skinVariant: String?
 }
 
+struct JavaCandidate: Decodable, Identifiable {
+    var id: Int { feature }
+    let feature: Int
+    var label: String = ""
+    var installed: Bool = false
+}
+
 struct JavaInstall: Decodable, Identifiable {
     var id: String { path }
     let path: String
