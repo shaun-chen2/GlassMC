@@ -61,6 +61,12 @@ struct Bootstrap: Decodable {
     var translocated: Bool = false
 }
 
+struct RemoteVersion: Decodable, Identifiable {
+    let id: String
+    var kind: String = "release"
+    var url: String = ""
+}
+
 struct Theme: Codable {
     var schema: Int = 1
     var id: String?

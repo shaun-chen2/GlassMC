@@ -12,7 +12,10 @@ use std::time::Duration;
 use serde_json::{json, Value};
 
 use crate::core;
-use crate::{account, commands, config, game, java, launch, manifest, paths, theme};
+use crate::core::events::RpcSink;
+use crate::{
+    account, commands, config, game, install, java, javadl, launch, loader, manifest, paths, theme,
+};
 
 fn snapshot() -> Value {
     let cfg = config::load();
@@ -112,6 +115,55 @@ fn method_list() -> Value {
     ])
 }
 
+fn task_notify(method: &str, task_id: &str, extra: Value) {
+    let mut params = serde_json::Map::new();
+    params.insert("taskId".into(), Value::String(task_id.to_string()));
+    if let Some(obj) = extra.as_object() {
+        for (k, v) in obj {
+            params.insert(k.clone(), v.clone());
+        }
+    }
+    let _ = crate::core::stdout::write_line(&json!({
+        "jsonrpc": "2.0",
+        "method": method,
+        "params": Value::Object(params),
+    }));
+}
+
+fn start_install(version_id: String) -> Result<Value, (i64, String)> {
+    if version_id.trim().is_empty() {
+        return Err((-32602, "versionId 不能为空".into()));
+    }
+    let task_id = crate::core::tasks::new_id("install");
+    let cancel = crate::core::tasks::register(&task_id);
+    let sink = std::sync::Arc::new(RpcSink {
+        task_id: task_id.clone(),
+    });
+    task_notify("task.started", &task_id, json!({"method": "install_start"}));
+    let cfg = config::load();
+    let id_for_task = task_id.clone();
+    crate::core::boot::runtime().spawn(async move {
+        let fut = install::install_version_with_sink(sink, &version_id, &cfg);
+        tokio::select! {
+            res = fut => {
+                match res {
+                    Ok(outcome) => {
+                        task_notify("task.done", &id_for_task, serde_json::to_value(outcome).unwrap_or(Value::Null));
+                    }
+                    Err(e) => {
+                        task_notify("task.error", &id_for_task, json!({"code": -32000, "message": e}));
+                    }
+                }
+            }
+            _ = crate::core::tasks::wait_cancelled(cancel.clone()) => {
+                task_notify("task.error", &id_for_task, json!({"code": -32010, "message": "已取消"}));
+            }
+        }
+        crate::core::tasks::remove(&id_for_task);
+    });
+    Ok(json!({"taskId": task_id}))
+}
+
 fn dispatch(method: &str, params: &Value) -> Result<Value, (i64, String)> {
     let p = |k: &str| params.get(k).cloned().unwrap_or(Value::Null);
     let s = |k: &str| {
@@ -126,8 +178,45 @@ fn dispatch(method: &str, params: &Value) -> Result<Value, (i64, String)> {
         "ping" => Ok(json!({"ok": true, "version": env!("CARGO_PKG_VERSION")})),
         "bootstrap" => Ok(snapshot()),
         "rpc_methods" => Ok(method_list()),
-        "tasks_list" => Ok(json!([])),
-        "tasks_cancel" => Ok(json!({"ok": false, "reason": "当前没有可取消的任务"})),
+        "tasks_list" => Ok(json!(crate::core::tasks::list())),
+        "tasks_cancel" => {
+            let id = s("taskId");
+            Ok(json!({"ok": crate::core::tasks::cancel(&id), "taskId": id}))
+        }
+        "install_start" => start_install(s("versionId")),
+        "versions_remote" | "list_remote" => {
+            let cfg = config::load();
+            let include_snapshots = params
+                .get("includeSnapshots")
+                .and_then(Value::as_bool)
+                .unwrap_or(false);
+            let list = core::boot::runtime()
+                .block_on(manifest::fetch_manifest(&cfg))
+                .map_err(bad)?
+                .versions
+                .into_iter()
+                .filter(|v| include_snapshots || v.kind == "release")
+                .collect::<Vec<_>>();
+            serde_json::to_value(list).map_err(|e| bad(e.to_string()))
+        }
+        "version_detail" => {
+            let cfg = config::load();
+            core::boot::runtime()
+                .block_on(install::version_detail(&s("versionId"), &cfg))
+                .map_err(bad)
+                .and_then(|v| serde_json::to_value(v).map_err(|e| bad(e.to_string())))
+        }
+        "version_delete" => {
+            install::delete_version(&s("versionId")).map_err(bad)?;
+            Ok(json!({"ok": true}))
+        }
+        "loader_versions" => core::boot::runtime()
+            .block_on(loader::versions(&s("kind"), &s("game")))
+            .map_err(bad)
+            .and_then(|v| serde_json::to_value(v).map_err(|e| bad(e.to_string()))),
+        "java_candidates" => {
+            serde_json::to_value(javadl::candidates()).map_err(|e| bad(e.to_string()))
+        }
         "list_versions" => Ok(json!(manifest::scan_installed())),
         "list_accounts" => Ok(json!(account::load_all())),
         "list_java" => Ok(json!(java::installed(&config::load().java_path))),

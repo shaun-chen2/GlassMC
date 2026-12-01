@@ -161,6 +161,7 @@ struct RootView: View {
                     switch app.page {
                     case .home: HomeView(app: app)
                     case .versions: VersionsView(app: app)
+                    case .install: InstallView(app: app)
                     case .accounts: AccountsView(app: app)
                     case .settings: SettingsView(app: app)
                     case .theme: ThemeView(app: app)
@@ -656,5 +657,84 @@ extension JSONEncoder {
         let e = JSONEncoder()
         e.outputFormatting = [.prettyPrinted, .sortedKeys]
         return e
+    }
+}
+
+// MARK: - 安装
+
+struct InstallView: View {
+    @ObservedObject var app: AppState
+
+    var body: some View {
+        GlassCard(app: app) {
+            VStack(alignment: .leading, spacing: 8) {
+                Text("安装游戏").font(.system(size: 18, weight: .bold, design: .rounded)).foregroundStyle(app.textColor)
+                Text("从官方清单读取正式版；安装由共享核心执行，四端同一套下载与校验。")
+                    .font(.system(size: 10.5)).foregroundStyle(app.dimText)
+                HStack(spacing: 8) {
+                    Button("刷新远程版本") { app.loadRemote() }
+                        .buttonStyle(PrimaryButtonStyle(color: app.accent))
+                        .disabled(app.remoteLoading)
+                    if app.remoteLoading { ProgressView().controlSize(.small) }
+                    Spacer()
+                    Text("\(app.remoteVersions.count) 个正式版")
+                        .font(.system(size: 10, design: .monospaced)).foregroundStyle(app.dimText)
+                }
+                .padding(.top, 4)
+            }
+        }
+
+        if app.installTask != nil || app.installProgress > 0 {
+            GlassCard(app: app) {
+                VStack(alignment: .leading, spacing: 7) {
+                    HStack {
+                        Text(app.installTask == nil ? "安装结束" : "正在安装")
+                            .font(.system(size: 12.5, weight: .semibold)).foregroundStyle(app.textColor)
+                        Spacer()
+                        if app.installTask != nil {
+                            Button("取消") { app.cancelInstall() }
+                                .buttonStyle(.borderless).font(.system(size: 11)).foregroundStyle(.red)
+                        }
+                    }
+                    ProgressView(value: min(max(app.installProgress, 0), 1))
+                        .tint(app.accent)
+                    Text(app.installLabel).font(.system(size: 10.5)).foregroundStyle(app.dimText).lineLimit(2)
+                }
+            }
+        }
+
+        GlassCard(app: app) {
+            VStack(alignment: .leading, spacing: 6) {
+                Text("正式版").font(.system(size: 12.5, weight: .semibold)).foregroundStyle(app.textColor)
+                if app.remoteVersions.isEmpty {
+                    Text(app.remoteLoading ? "正在读取版本清单…" : "还没有读取清单。")
+                        .font(.system(size: 11)).foregroundStyle(app.dimText)
+                } else {
+                    ForEach(app.remoteVersions.prefix(80)) { v in
+                        HStack(spacing: 8) {
+                            Image(systemName: "shippingbox").font(.system(size: 11)).foregroundStyle(app.dimText).frame(width: 16)
+                            Text(v.id).font(.system(size: 11.5, design: .monospaced)).foregroundStyle(app.textColor)
+                            Spacer()
+                            if app.boot?.installed.contains(where: { $0.id == v.id }) == true {
+                                Text("已安装").font(.system(size: 9.5)).foregroundStyle(app.dimText)
+                            } else {
+                                Button("安装") { app.install(v.id) }
+                                    .buttonStyle(.borderless)
+                                    .font(.system(size: 10.5, weight: .medium))
+                                    .foregroundStyle(app.accent)
+                                    .disabled(app.installTask != nil)
+                            }
+                        }
+                        .padding(.vertical, 4)
+                        Divider().opacity(0.35)
+                    }
+                    if app.remoteVersions.count > 80 {
+                        Text("只显示最新 80 个；更多版本在后续批次补充分页。")
+                            .font(.system(size: 9.5)).foregroundStyle(app.dimText)
+                    }
+                }
+            }
+        }
+        .onAppear { app.loadRemote() }
     }
 }

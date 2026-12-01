@@ -118,7 +118,15 @@ pub async fn install_version(
     version_id: &str,
     cfg: &Config,
 ) -> Result<InstallOutcome, String> {
-    let prog = Progress::new(app, format!("install:{version_id}"));
+    install_version_with_sink(sink_for(app), version_id, cfg).await
+}
+
+pub async fn install_version_with_sink(
+    sink: Arc<dyn EventSink>,
+    version_id: &str,
+    cfg: &Config,
+) -> Result<InstallOutcome, String> {
+    let prog = Progress::with_sink(sink, format!("install:{version_id}"));
     prog.note(&format!("读取 {version_id} 的版本信息"));
     paths::ensure_dirs();
 

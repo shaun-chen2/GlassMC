@@ -2,3 +2,4 @@
 pub mod boot;
 pub mod events;
 pub mod stdout;
+pub mod tasks;

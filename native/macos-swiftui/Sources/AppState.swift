@@ -3,11 +3,12 @@ import SwiftUI
 import Combine
 
 enum NavPage: String, CaseIterable {
-    case home, versions, accounts, settings, theme
+    case home, versions, install, accounts, settings, theme
     var title: String {
         switch self {
         case .home: return "首页"
         case .versions: return "版本"
+        case .install: return "安装"
         case .accounts: return "账号"
         case .settings: return "设置"
         case .theme: return "外观"
@@ -17,6 +18,7 @@ enum NavPage: String, CaseIterable {
         switch self {
         case .home: return "house"
         case .versions: return "cube.box"
+        case .install: return "arrow.down.circle"
         case .accounts: return "person.crop.circle"
         case .settings: return "gearshape"
         case .theme: return "paintpalette"
@@ -36,6 +38,11 @@ final class AppState: ObservableObject {
     @Published var selectedTheme: ThemePreset = ThemePresets.all[0]
     @Published var activeTheme: Theme = AppState.fallbackTheme()
     @Published var memoryGB: Double = 4
+    @Published var remoteVersions: [RemoteVersion] = []
+    @Published var remoteLoading = false
+    @Published var installTask: String?
+    @Published var installProgress: Double = 0
+    @Published var installLabel = ""
 
     private var rpc: RPCClient?
     private var timer: Timer?
@@ -43,6 +50,12 @@ final class AppState: ObservableObject {
     init() {
         let core = AppState.findCore()
         rpc = RPCClient(corePath: core)
+        rpc?.onNotification = { [weak self] note in
+            guard let self = self else { return }
+            let method = note["method"] as? String ?? ""
+            let p = note["params"] as? [String: Any] ?? [:]
+            DispatchQueue.main.async { self.handleTask(method, p) }
+        }
         start()
         timer = Timer.scheduledTimer(withTimeInterval: 2.0, repeats: true) { [weak self] _ in
             self?.poll()
@@ -109,6 +122,69 @@ final class AppState: ObservableObject {
     func select(_ version: String) {
         selectedVersion = version
         rpc?.call("save_config", ["patch": ["lastVersion": version]]) { _ in }
+    }
+
+    func loadRemote() {
+        guard !remoteLoading, remoteVersions.isEmpty else { return }
+        remoteLoading = true
+        rpc?.call("versions_remote", ["includeSnapshots": false], timeout: 90) { [weak self] result in
+            DispatchQueue.main.async {
+                guard let self = self else { return }
+                self.remoteLoading = false
+                switch result {
+                case .success(let any):
+                    if let list = try? decodeJSON(any, [RemoteVersion].self) {
+                        self.remoteVersions = list.sorted { $0.id.localizedStandardCompare($1.id) == .orderedDescending }
+                    }
+                case .failure(let e):
+                    self.status = "远程版本读取失败：\(e.localizedDescription)"
+                }
+            }
+        }
+    }
+
+    func install(_ id: String) {
+        guard !id.isEmpty, installTask == nil else { return }
+        installProgress = 0
+        installLabel = "准备安装 \(id)"
+        rpc?.call("install_start", ["versionId": id], timeout: 30) { [weak self] result in
+            DispatchQueue.main.async {
+                guard let self = self else { return }
+                switch result {
+                case .success(let any):
+                    if let d = any as? [String: Any], let tid = d["taskId"] as? String {
+                        self.installTask = tid
+                        self.status = "正在安装 \(id)"
+                    }
+                case .failure(let e):
+                    self.installLabel = "安装失败：\(e.localizedDescription)"
+                }
+            }
+        }
+    }
+
+    func cancelInstall() {
+        guard let tid = installTask else { return }
+        rpc?.call("tasks_cancel", ["taskId": tid]) { _ in }
+    }
+
+    private func handleTask(_ method: String, _ p: [String: Any]) {
+        guard let tid = p["taskId"] as? String, tid == installTask else { return }
+        switch method {
+        case "task.progress":
+            installProgress = p["frac"] as? Double ?? installProgress
+            installLabel = p["label"] as? String ?? installLabel
+        case "task.done":
+            installProgress = 1
+            installLabel = "安装完成"
+            installTask = nil
+            start()
+        case "task.error":
+            installLabel = "安装失败：\(p["message"] as? String ?? "未知错误")"
+            installTask = nil
+        default:
+            break
+        }
     }
 
     func launch() {

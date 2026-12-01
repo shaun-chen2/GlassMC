@@ -32,6 +32,7 @@ impl EventSink for TauriSink {
 
 /// RPC 任务进度：写 `task.progress` 通知，不占用请求 id。
 #[allow(dead_code)]
+#[derive(Clone)]
 pub struct RpcSink {
     pub task_id: String,
 }
