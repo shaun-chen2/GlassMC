@@ -21,6 +21,7 @@ final class AppKitStore {
     var installTask: String?
     var installProgress: Double = 0
     var installLabel = ""
+    var javaCandidates: [JavaCandidate] = []
     private let rpc: RPCClient
     private var pollTimer: Timer?
 
@@ -168,6 +169,34 @@ final class AppKitStore {
                 if case .success(let any) = result,
                    let list = try? decodeJSON(any, [RemoteVersion].self) {
                     self.remoteVersions = list
+                    self.changed()
+                }
+            }
+        }
+    }
+
+    func loadJavaCandidates() {
+        guard javaCandidates.isEmpty else { return }
+        rpc.call("java_candidates") { [weak self] result in
+            DispatchQueue.main.async {
+                guard let self = self else { return }
+                if case .success(let any) = result, let list = try? decodeJSON(any, [JavaCandidate].self) {
+                    self.javaCandidates = list
+                    self.changed()
+                }
+            }
+        }
+    }
+
+    func installJava(_ feature: Int) {
+        guard installTask == nil else { return }
+        installProgress = 0
+        installLabel = "准备安装 Java \(feature)"
+        rpc.call("java_install_start", ["feature": feature], timeout: 30) { [weak self] result in
+            DispatchQueue.main.async {
+                guard let self = self else { return }
+                if case .success(let any) = result, let d = any as? [String: Any], let tid = d["taskId"] as? String {
+                    self.installTask = tid
                     self.changed()
                 }
             }

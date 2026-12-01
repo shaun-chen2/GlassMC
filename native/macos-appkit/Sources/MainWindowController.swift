@@ -492,6 +492,32 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
             addFull(card(pbox), to: stack)
         }
 
+        let javaBox = NSStackView()
+        javaBox.orientation = .vertical
+        javaBox.alignment = .leading
+        javaBox.spacing = 5
+        javaBox.addArrangedSubview(label("Java 运行环境", size: 12, weight: .semibold, color: store.textColor))
+        if let java = store.boot?.java, !java.isEmpty {
+            for j in java {
+                javaBox.addArrangedSubview(label("Java \(j.version) · \(j.vendor) · \(j.path)", size: 10, color: store.dimColor))
+            }
+        } else {
+            javaBox.addArrangedSubview(label("还没有检测到 Java。", size: 10, color: store.dimColor))
+        }
+        store.loadJavaCandidates()
+        let jrow = NSStackView()
+        jrow.orientation = .horizontal
+        jrow.spacing = 6
+        for c in store.javaCandidates {
+            let b = NSButton(title: c.installed ? "Java \(c.feature) 已装" : "安装 Java \(c.feature)", target: self, action: #selector(installJava(_:)))
+            b.bezelStyle = .rounded
+            b.tag = c.feature
+            b.isEnabled = !c.installed && store.installTask == nil
+            jrow.addArrangedSubview(b)
+        }
+        javaBox.addArrangedSubview(jrow)
+        addFull(card(javaBox), to: stack)
+
         let listBox = NSStackView()
         listBox.orientation = .vertical
         listBox.alignment = .leading
@@ -533,6 +559,10 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
     @objc private func installRemote(_ sender: NSButton) {
         guard sender.tag >= 0, sender.tag < store.remoteVersions.count else { return }
         store.install(store.remoteVersions[sender.tag].id)
+    }
+
+    @objc private func installJava(_ sender: NSButton) {
+        store.installJava(sender.tag)
     }
 
     private func accountsPage() -> NSView {
