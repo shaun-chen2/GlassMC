@@ -23,6 +23,8 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
     private var accountType: NSTextField!
     private var refreshButton: NSButton!
     private var sidebarWidthConstraint: NSLayoutConstraint!
+    private var installBar: NSProgressIndicator?
+    private var installLabelField: NSTextField?
 
     convenience init() {
         let window = NSWindow(
@@ -164,7 +166,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
             navStack.topAnchor.constraint(equalTo: brand.bottomAnchor, constant: 22),
         ])
 
-        let items: [(String, String)] = [("首页", "house"), ("版本", "cube.box"), ("账号", "person.crop.circle"), ("设置", "gearshape"), ("外观", "paintpalette")]
+        let items: [(String, String)] = [("首页", "house"), ("版本", "cube.box"), ("安装", "arrow.down.circle"), ("账号", "person.crop.circle"), ("设置", "gearshape"), ("外观", "paintpalette")]
         for (i, item) in items.enumerated() {
             let b = NSButton(title: item.0, target: self, action: #selector(navClicked(_:)))
             b.tag = i
@@ -243,13 +245,15 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
         accountName?.textColor = store.textColor
         accountType?.textColor = store.dimColor
         if let c = sidebarWidthConstraint { c.constant = store.sidebarWidth }
+        installBar?.doubleValue = store.installProgress * 100
+        installLabelField?.stringValue = store.installLabel
     }
 
     private func reload() {
         guard let window = window else { return }
         window.backgroundColor = store.shellColor
         window.contentView?.layer?.backgroundColor = store.shellColor.cgColor
-        titleLabel.stringValue = ["首页", "版本", "账号", "设置", "外观"][store.page]
+        titleLabel.stringValue = ["首页", "版本", "安装", "账号", "设置", "外观"][store.page]
         titleLabel.textColor = store.textColor
         statusLabel.stringValue = store.status
         statusLabel.textColor = store.dimColor
@@ -307,8 +311,9 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
         switch store.page {
         case 0: return homePage()
         case 1: return versionsPage()
-        case 2: return accountsPage()
-        case 3: return settingsPage()
+        case 2: return installPage()
+        case 3: return accountsPage()
+        case 4: return settingsPage()
         default: return themePage()
         }
     }
@@ -426,6 +431,108 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
             addFull(card(row), to: stack)
         }
         return stack
+    }
+
+    private func installPage() -> NSView {
+        let stack = NSStackView()
+        stack.orientation = .vertical
+        stack.alignment = .leading
+        stack.spacing = 12
+
+        let head = NSStackView()
+        head.orientation = .vertical
+        head.alignment = .leading
+        head.spacing = 4
+        head.addArrangedSubview(label("安装游戏", size: 18, weight: .semibold, color: store.textColor))
+        head.addArrangedSubview(label("从官方清单读取正式版；安装由共享核心执行，四端同一套下载与校验。", size: 10.5, color: store.dimColor))
+        let actions = NSStackView()
+        actions.orientation = .horizontal
+        actions.spacing = 8
+        let refresh = NSButton(title: "刷新远程版本", target: self, action: #selector(loadRemote))
+        refresh.bezelStyle = .rounded
+        actions.addArrangedSubview(refresh)
+        if store.remoteLoading {
+            let sp = NSProgressIndicator()
+            sp.style = .spinning
+            sp.startAnimation(nil)
+            actions.addArrangedSubview(sp)
+        }
+        actions.addArrangedSubview(label("\(store.remoteVersions.count) 个正式版", size: 10, color: store.dimColor))
+        head.addArrangedSubview(actions)
+        addFull(card(head), to: stack)
+
+        if store.installTask != nil || store.installProgress > 0 {
+            let pbox = NSStackView()
+            pbox.orientation = .vertical
+            pbox.alignment = .leading
+            pbox.spacing = 6
+            let ph = NSStackView()
+            ph.orientation = .horizontal
+            ph.spacing = 8
+            ph.addArrangedSubview(label(store.installTask == nil ? "安装结束" : "正在安装", size: 12, weight: .semibold, color: store.textColor))
+            if store.installTask != nil {
+                let cancel = NSButton(title: "取消", target: self, action: #selector(cancelInstall))
+                cancel.bezelStyle = .rounded
+                ph.addArrangedSubview(cancel)
+            }
+            pbox.addArrangedSubview(ph)
+            let bar = NSProgressIndicator()
+            bar.style = .bar
+            bar.isIndeterminate = false
+            bar.minValue = 0
+            bar.maxValue = 100
+            bar.doubleValue = store.installProgress * 100
+            bar.translatesAutoresizingMaskIntoConstraints = false
+            bar.widthAnchor.constraint(equalToConstant: 420).isActive = true
+            pbox.addArrangedSubview(bar)
+            let lab = label(store.installLabel, size: 10, color: store.dimColor)
+            pbox.addArrangedSubview(lab)
+            installBar = bar
+            installLabelField = lab
+            addFull(card(pbox), to: stack)
+        }
+
+        let listBox = NSStackView()
+        listBox.orientation = .vertical
+        listBox.alignment = .leading
+        listBox.spacing = 5
+        listBox.addArrangedSubview(label("正式版", size: 12, weight: .semibold, color: store.textColor))
+        if store.remoteVersions.isEmpty {
+            listBox.addArrangedSubview(label(store.remoteLoading ? "正在读取版本清单…" : "还没有读取清单。", size: 10.5, color: store.dimColor))
+            store.loadRemote()
+        } else {
+            for v in store.remoteVersions.prefix(80) {
+                let row = NSStackView()
+                row.orientation = .horizontal
+                row.spacing = 8
+                row.addArrangedSubview(label(v.id, size: 11, color: store.textColor))
+                row.addArrangedSubview(label(v.kind, size: 9, color: store.dimColor))
+                let spacer = NSView()
+                spacer.setContentHuggingPriority(.defaultLow, for: .horizontal)
+                row.addArrangedSubview(spacer)
+                if store.boot?.installed.contains(where: { $0.id == v.id }) == true {
+                    row.addArrangedSubview(label("已安装", size: 9.5, color: store.dimColor))
+                } else {
+                    let b = NSButton(title: "安装", target: self, action: #selector(installRemote(_:)))
+                    b.bezelStyle = .rounded
+                    b.tag = store.remoteVersions.firstIndex(where: { $0.id == v.id }) ?? 0
+                    b.isEnabled = store.installTask == nil
+                    row.addArrangedSubview(b)
+                }
+                addFull(row, to: listBox)
+            }
+        }
+        addFull(card(listBox), to: stack)
+        return stack
+    }
+
+    @objc private func loadRemote() { store.loadRemote() }
+
+    @objc private func cancelInstall() { store.cancelInstall() }
+
+    @objc private func installRemote(_ sender: NSButton) {
+        guard sender.tag >= 0, sender.tag < store.remoteVersions.count else { return }
+        store.install(store.remoteVersions[sender.tag].id)
     }
 
     private func accountsPage() -> NSView {

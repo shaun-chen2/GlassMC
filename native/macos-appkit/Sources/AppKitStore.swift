@@ -16,11 +16,22 @@ final class AppKitStore {
 
     var onChange: (() -> Void)?
     var onPreview: (() -> Void)?
+    var remoteVersions: [RemoteVersion] = []
+    var remoteLoading = false
+    var installTask: String?
+    var installProgress: Double = 0
+    var installLabel = ""
     private let rpc: RPCClient
     private var pollTimer: Timer?
 
     init() {
         rpc = RPCClient(corePath: AppKitStore.findCore())
+        rpc.onNotification = { [weak self] note in
+            guard let self = self else { return }
+            let method = note["method"] as? String ?? ""
+            let p = note["params"] as? [String: Any] ?? [:]
+            DispatchQueue.main.async { self.handleTask(method, p) }
+        }
         pollTimer = Timer.scheduledTimer(withTimeInterval: 2.0, repeats: true) { [weak self] _ in
             guard let self = self else { return }
             self.rpc.call("game_status") { result in
@@ -144,6 +155,63 @@ final class AppKitStore {
             guard let self = self else { return }
             self.status = "内存已设为 \(Int(self.memoryGB)) GB"
             self.changed()
+        }
+    }
+
+    func loadRemote() {
+        guard !remoteLoading, remoteVersions.isEmpty else { return }
+        remoteLoading = true
+        rpc.call("versions_remote", ["includeSnapshots": false], timeout: 90) { [weak self] result in
+            DispatchQueue.main.async {
+                guard let self = self else { return }
+                self.remoteLoading = false
+                if case .success(let any) = result,
+                   let list = try? decodeJSON(any, [RemoteVersion].self) {
+                    self.remoteVersions = list
+                    self.changed()
+                }
+            }
+        }
+    }
+
+    func install(_ id: String) {
+        guard installTask == nil, !id.isEmpty else { return }
+        installProgress = 0
+        installLabel = "准备安装 \(id)"
+        rpc.call("install_start", ["versionId": id], timeout: 30) { [weak self] result in
+            DispatchQueue.main.async {
+                guard let self = self else { return }
+                if case .success(let any) = result,
+                   let d = any as? [String: Any], let tid = d["taskId"] as? String {
+                    self.installTask = tid
+                    self.changed()
+                }
+            }
+        }
+    }
+
+    func cancelInstall() {
+        guard let tid = installTask else { return }
+        rpc.call("tasks_cancel", ["taskId": tid]) { _ in }
+    }
+
+    private func handleTask(_ method: String, _ p: [String: Any]) {
+        guard let tid = p["taskId"] as? String, tid == installTask else { return }
+        switch method {
+        case "task.progress":
+            installProgress = p["frac"] as? Double ?? installProgress
+            installLabel = p["label"] as? String ?? installLabel
+            onPreview?()
+        case "task.done":
+            installProgress = 1
+            installLabel = "安装完成"
+            installTask = nil
+            self.start()
+        case "task.error":
+            installLabel = "安装失败：\(p["message"] as? String ?? "未知错误")"
+            installTask = nil
+            changed()
+        default: break
         }
     }
 
