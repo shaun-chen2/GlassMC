@@ -25,8 +25,19 @@ pub fn normalize(mut v: Value) -> Value {
         match node {
             Value::String(s) => {
                 let lower = s.trim().to_ascii_lowercase();
-                if lower == "#000000" || lower == "#000" || lower == "black" {
+                if lower == "#000000" || lower == "#000" || lower == "black" || lower == "#1d1d1f" {
                     *s = "#121212".into();
+                    return;
+                }
+                let migrated = match lower.as_str() {
+                    "#101d33" => Some("#222222"),
+                    "#4a5d75" => Some("#333333"),
+                    "#6e8098" => Some("#555555"),
+                    "#1a304e" => Some("#333333"),
+                    _ => None,
+                };
+                if let Some(next) = migrated {
+                    *s = next.into();
                     return;
                 }
                 let next = s

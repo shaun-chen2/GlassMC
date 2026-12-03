@@ -93,7 +93,11 @@
     const ink = '#121212';
     Object.keys(t.colors).forEach((k) => {
       const v = String(t.colors[k] || '').trim().toLowerCase();
-      if (v === '#000000' || v === '#000' || v === 'black') t.colors[k] = ink;
+      if (v === '#000000' || v === '#000' || v === 'black' || v === '#1d1d1f') t.colors[k] = ink;
+      else if (v === '#101d33') t.colors[k] = '#222222';
+      else if (v === '#4a5d75') t.colors[k] = '#333333';
+      else if (v === '#6e8098') t.colors[k] = '#555555';
+      else if (v === '#1a304e') t.colors[k] = '#333333';
     });
     ['shadow', 'shadowPop'].forEach((k) => {
       if (typeof t.effects[k] === 'string') {
