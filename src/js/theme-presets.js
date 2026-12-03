@@ -14,13 +14,13 @@
     {
       id: 'paper', name: '纸白', nameEn: 'Paper',
       desc: '浅色、低对比，像一张干净的白纸', descEn: 'Light, quiet, paper-like',
-      swatches: ['#F7FAFE', '#2F6FED', '#7C5CE6', '#101D33'],
+      swatches: ['#F7FAFE', '#2F6FED', '#7C5CE6', '#222222'],
       theme: {
         mode: 'light',
         colors: {
           accent: '#2F6FED', accent2: '#7C5CE6', accentHi: '#5B8DF5',
           shell: '#F7FAFE', sidebar: '#FFFFFF', card: '#FFFFFF', input: '#FFFFFF', sheet: '#FAFBFD',
-          text: '#101D33', textDim: '#4A5D75', textDimmer: '#6E8098', border: '#1A304E'
+          text: '#222222', textDim: '#333333', textDimmer: '#555555', border: '#333333'
         },
         alpha: { shell: 0.88, sidebar: 0.55, card: 0.70, cardHi: 0.92, input: 0.78, sheet: 0.97, border: 0.14, borderHi: 0.28, hover: 0.05, active: 0.16 },
         radius: { xl: 18, lg: 14, md: 10, sm: 7, shell: 14 },
@@ -61,9 +61,9 @@
     {
       id: 'contrast', name: '高对比', nameEn: 'High Contrast',
       desc: '纯黑底、亮边框，优先可读性', descEn: 'Pure black and strong borders for readability',
-      swatches: ['#000000', '#FFFFFF', '#FFD400', '#FFFFFF'],
+      swatches: ['#121212', '#FFFFFF', '#FFD400', '#FFFFFF'],
       theme: {
-        colors: { accent: '#FFD400', accent2: '#FFFFFF', accentHi: '#FFF08A', shell: '#000000', sidebar: '#000000', card: '#FFFFFF', input: '#FFFFFF', sheet: '#000000', text: '#FFFFFF', textDim: '#D8D8D8', textDimmer: '#A8A8A8', border: '#FFFFFF' },
+        colors: { accent: '#FFD400', accent2: '#FFFFFF', accentHi: '#FFF08A', shell: '#121212', sidebar: '#121212', card: '#FFFFFF', input: '#FFFFFF', sheet: '#121212', text: '#FFFFFF', textDim: '#D8D8D8', textDimmer: '#A8A8A8', border: '#FFFFFF' },
         alpha: { shell: 1, sidebar: 1, card: 0.10, cardHi: 0.16, input: 0.08, sheet: 1, border: 0.75, borderHi: 1, hover: 0.14, active: 0.28 },
         radius: { xl: 4, lg: 3, md: 2, sm: 2, shell: 0 },
         effects: { shadow: 'none', shadowPop: 'none', borderWidth: 2 }

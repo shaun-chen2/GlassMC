@@ -42,8 +42,8 @@
     layout: { sidebarWidth: 208, titlebarHeight: 44, pagePad: 18, cardPad: 14, navHeight: 36, density: 1 },
     type: { sans: SANS, mono: MONO },
     effects: {
-      shadow: '0 20px 44px -26px rgba(0, 0, 0, .95)',
-      shadowPop: '0 26px 70px -28px rgba(0, 0, 0, .85)',
+      shadow: '0 20px 44px -26px rgba(18,18,18, .95)',
+      shadowPop: '0 26px 70px -28px rgba(18,18,18, .85)',
       borderWidth: 1
     },
     background: { image: '', opacity: 0.35, dim: 0, fit: 'cover' },
@@ -90,6 +90,18 @@
     t.layout.density = num(t.layout.density, 1, 0.7, 1.6);
     Object.keys(t.alpha).forEach((k) => { t.alpha[k] = num(t.alpha[k], DEFAULT_THEME.alpha[k] || 1, 0, 1); });
     t.effects.borderWidth = num(t.effects.borderWidth, 1, 0, 6);
+    const ink = '#121212';
+    Object.keys(t.colors).forEach((k) => {
+      const v = String(t.colors[k] || '').trim().toLowerCase();
+      if (v === '#000000' || v === '#000' || v === 'black') t.colors[k] = ink;
+    });
+    ['shadow', 'shadowPop'].forEach((k) => {
+      if (typeof t.effects[k] === 'string') {
+        t.effects[k] = t.effects[k]
+          .replace(/rgba\(0,\s*0,\s*0,/g, 'rgba(18,18,18,')
+          .replace(/rgb\(0,\s*0,\s*0\)/g, 'rgb(18,18,18)');
+      }
+    });
     if (!Array.isArray(t.overrides)) t.overrides = [];
     t.overrides = t.overrides.slice(0, 300);
     t.customCss = String(t.customCss || '').slice(0, 100000);
@@ -144,7 +156,7 @@
       '--hover': rgba(c.text, a.hover),
       '--active': rgba(c.accent, a.active),
       '--sheet-bg': rgba(c.sheet, a.sheet),
-      '--sheet-mask': 'rgba(0, 0, 0, ' + num(a.sheet > 0.9 ? 0.55 : 0.35, 0.55, 0, 1) + ')',
+      '--sheet-mask': 'rgba(18,18,18, ' + num(a.sheet > 0.9 ? 0.55 : 0.35, 0.55, 0, 1) + ')',
       '--shadow-lift': t.effects.shadow,
       '--shadow-pop': t.effects.shadowPop,
       '--scroll-thumb': rgba(c.border, 0.28),

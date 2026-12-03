@@ -225,7 +225,7 @@ struct HomeView: View {
                 }
                 .frame(height: 170)
                 .padding(10)
-                .background(RoundedRectangle(cornerRadius: 8).fill(Color.black.opacity(app.isLight ? 0.05 : 0.28)))
+                .background(RoundedRectangle(cornerRadius: 8).fill(Color(hex: "#121212").opacity(app.isLight ? 0.05 : 0.28)))
             }
         }
     }
@@ -634,7 +634,7 @@ struct ThemeView: View {
                     .frame(minHeight: 160)
                     .scrollContentBackground(.hidden)
                     .padding(8)
-                    .background(RoundedRectangle(cornerRadius: 8).fill(Color.black.opacity(0.18)))
+                    .background(RoundedRectangle(cornerRadius: 8).fill(Color(hex: "#121212").opacity(0.18)))
             }
         }
     }

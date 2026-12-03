@@ -13,10 +13,10 @@
     "card": "#FFFFFF",
     "input": "#FFFFFF",
     "sheet": "#FAFBFD",
-    "text": "#101D33",
-    "textDim": "#4A5D75",
-    "textDimmer": "#6E8098",
-    "border": "#1A304E"
+    "text": "#222222",
+    "textDim": "#333333",
+    "textDimmer": "#555555",
+    "border": "#333333"
   },
   "alpha": {
     "shell": 0.88,

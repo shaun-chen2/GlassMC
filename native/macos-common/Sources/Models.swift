@@ -162,11 +162,11 @@ struct ThemePreset: Identifiable {
 enum ThemePresets {
     static let all: [ThemePreset] = [
         ThemePreset(id: "liquid-glass", name: "液态玻璃", accent: "#5F9FD6", accent2: "#8B7FE8", shell: "#080E18", sidebar: "#040910", text: "#EDF4FD", mode: "dark", swatches: ["#080E18", "#5F9FD6", "#8B7FE8", "#EDF4FD"]),
-        ThemePreset(id: "paper", name: "纸白", accent: "#2F6FED", accent2: "#7C5CE6", shell: "#F7FAFE", sidebar: "#FFFFFF", text: "#101D33", mode: "light", swatches: ["#F7FAFE", "#2F6FED", "#7C5CE6", "#101D33"]),
+        ThemePreset(id: "paper", name: "纸白", accent: "#2F6FED", accent2: "#7C5CE6", shell: "#F7FAFE", sidebar: "#FFFFFF", text: "#222222", mode: "light", swatches: ["#F7FAFE", "#2F6FED", "#7C5CE6", "#222222"]),
         ThemePreset(id: "midnight", name: "午夜", accent: "#38BDF8", accent2: "#818CF8", shell: "#05070B", sidebar: "#03050A", text: "#E5EEF9", mode: "dark", swatches: ["#05070B", "#38BDF8", "#818CF8", "#E5EEF9"]),
         ThemePreset(id: "neon", name: "霓虹", accent: "#F472B6", accent2: "#A78BFA", shell: "#0B0714", sidebar: "#080410", text: "#F5E9FF", mode: "dark", swatches: ["#0B0714", "#F472B6", "#A78BFA", "#F5E9FF"]),
         ThemePreset(id: "forest", name: "森林", accent: "#4ADE80", accent2: "#2DD4BF", shell: "#07110C", sidebar: "#040C08", text: "#E8F5EC", mode: "dark", swatches: ["#07110C", "#4ADE80", "#2DD4BF", "#E8F5EC"]),
-        ThemePreset(id: "contrast", name: "高对比", accent: "#FFD400", accent2: "#FFFFFF", shell: "#000000", sidebar: "#000000", text: "#FFFFFF", mode: "dark", swatches: ["#000000", "#FFFFFF", "#FFD400", "#FFFFFF"])
+        ThemePreset(id: "contrast", name: "高对比", accent: "#FFD400", accent2: "#FFFFFF", shell: "#121212", sidebar: "#121212", text: "#FFFFFF", mode: "dark", swatches: ["#121212", "#FFFFFF", "#FFD400", "#FFFFFF"])
     ]
 }
 

@@ -19,13 +19,42 @@ const MAX_THEME_BYTES: usize = 512 * 1024;
 const MAX_INDEX_BYTES: usize = 256 * 1024;
 
 /// 读取原始主题 JSON；不存在或损坏时返回 None（前端会用默认主题/首启引导）。
+/// 统一把纯黑改成品牌墨色 #121212（含阴影里的 rgba(0,0,0)）。
+pub fn normalize(mut v: Value) -> Value {
+    fn walk(node: &mut Value) {
+        match node {
+            Value::String(s) => {
+                let lower = s.trim().to_ascii_lowercase();
+                if lower == "#000000" || lower == "#000" || lower == "black" {
+                    *s = "#121212".into();
+                    return;
+                }
+                let next = s
+                    .replace("rgba(0, 0, 0,", "rgba(18,18,18,")
+                    .replace("rgba(0,0,0,", "rgba(18,18,18,")
+                    .replace("rgb(0, 0, 0)", "rgb(18,18,18)")
+                    .replace("rgb(0,0,0)", "rgb(18,18,18)");
+                if next != *s {
+                    *s = next;
+                }
+            }
+            Value::Array(list) => list.iter_mut().for_each(walk),
+            Value::Object(map) => map.values_mut().for_each(walk),
+            _ => {}
+        }
+    }
+    walk(&mut v);
+    v
+}
+
 pub fn load_raw() -> Option<Value> {
     let p = store::json_path(KEY);
     if !p.is_file() {
         return None;
     }
     let text = std::fs::read_to_string(p).ok()?;
-    serde_json::from_str(&text).ok()
+    let value: Value = serde_json::from_str(&text).ok()?;
+    Some(normalize(value))
 }
 
 fn validate_theme(v: &Value) -> Result<(), String> {
@@ -75,11 +104,12 @@ pub fn theme_get() -> Option<Value> {
 
 pub fn save_raw(theme: &Value) -> Result<(), String> {
     validate_theme(theme)?;
-    store::save(KEY, theme)
+    store::save(KEY, &normalize(theme.clone()))
 }
 
 #[tauri::command]
 pub fn theme_save(theme: Value) -> Result<Value, String> {
+    let theme = normalize(theme);
     save_raw(&theme)?;
     Ok(theme)
 }

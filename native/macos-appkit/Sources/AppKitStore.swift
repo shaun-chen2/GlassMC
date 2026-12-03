@@ -281,7 +281,7 @@ final class AppKitStore {
          "radius":{"xl":18,"lg":14,"md":10,"sm":7,"shell":14},
          "layout":{"sidebarWidth":208,"titlebarHeight":44,"pagePad":18,"cardPad":14,"navHeight":36,"density":1},
          "type":{"sans":"-apple-system","mono":"Menlo"},
-         "effects":{"shadow":"0 20px 44px -26px rgba(0,0,0,.95)","shadowPop":"0 26px 70px -28px rgba(0,0,0,.85)","borderWidth":1}}
+         "effects":{"shadow":"0 20px 44px -26px rgba(18,18,18,.95)","shadowPop":"0 26px 70px -28px rgba(18,18,18,.85)","borderWidth":1}}
         """
         return (try? JSONDecoder().decode(Theme.self, from: Data(json.utf8))) ?? Theme()
     }

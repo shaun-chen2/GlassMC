@@ -106,20 +106,20 @@ body.gm-high-contrast {
   --shell-base: 1;
   --sidebar-rgb: 0, 0, 0;
   --sidebar-base: 1;
-  --card-bg: rgba(0, 0, 0, .92);
-  --card-bg-hi: rgba(0, 0, 0, .96);
+  --card-bg: rgba(18,18,18, .92);
+  --card-bg-hi: rgba(18,18,18, .96);
   --card-border: #B9C9DE;
   --card-border-hi: #FFFFFF;
   --text: #FFFFFF;
   --text-dim: #F0F6FF;
   --text-dimmer: #D6E2F2;
-  --input-bg: rgba(0, 0, 0, .95);
+  --input-bg: rgba(18,18,18, .95);
   --input-border: #B9C9DE;
   --hover: rgba(255, 255, 255, .14);
   --active: rgba(154, 216, 255, .24);
   --accent-hi: #9AD8FF;
   --sheet-bg: #05080E;
-  --sheet-mask: rgba(0, 0, 0, .82);
+  --sheet-mask: rgba(18,18,18, .82);
 }
 body.gm-high-contrast .card,
 body.gm-high-contrast .vrow,
@@ -144,7 +144,7 @@ a#gm-skip-link {
   font-size: 12.5px;
   font-weight: 650;
   text-decoration: none;
-  box-shadow: var(--shadow-pop, 0 12px 30px rgba(0, 0, 0, .4));
+  box-shadow: var(--shadow-pop, 0 12px 30px rgba(18,18,18, .4));
   transition: top .15s ease;
 }
 a#gm-skip-link:focus { top: 10px; }
@@ -154,7 +154,7 @@ a#gm-skip-link:focus { top: 10px; }
   height: 120px;
   border-radius: 12px;
   border: 1px solid var(--card-border);
-  background-color: rgba(0, 0, 0, .18);
+  background-color: rgba(18,18,18, .18);
   background-size: cover;
   background-position: center;
   background-repeat: no-repeat;

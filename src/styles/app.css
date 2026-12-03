@@ -15,6 +15,10 @@
   --warn: #E5C07B;
   --danger: #F87171;
 
+  /* 品牌墨色：界面里所有纯黑统一用它 */
+  --ink: #121212;
+  --ink-rgb: 18, 18, 18;
+
   --radius-xl: 18px;
   --radius-lg: 14px;
   --radius-md: 10px;
@@ -57,10 +61,10 @@
 
   /* 弹层要足够实，否则后面的内容会透过来干扰阅读 */
   --sheet-bg: rgba(15, 22, 33, .97);
-  --sheet-mask: rgba(0, 0, 0, .55);
+  --sheet-mask: rgba(18,18,18, .55);
 
-  --shadow-lift: 0 20px 44px -26px rgba(0, 0, 0, .95);
-  --shadow-pop: 0 26px 70px -28px rgba(0, 0, 0, .85);
+  --shadow-lift: 0 20px 44px -26px rgba(18,18,18, .95);
+  --shadow-pop: 0 26px 70px -28px rgba(18,18,18, .85);
   --scroll-thumb: rgba(143, 163, 186, .28);
 }
 
@@ -77,9 +81,9 @@
   --card-border: rgba(26, 48, 78, .14);
   --card-border-hi: rgba(26, 48, 78, .28);
 
-  --text: #101D33;
-  --text-dim: #4A5D75;
-  --text-dimmer: #6E8098;
+  --text: #222222;
+  --text-dim: #333333;
+  --text-dimmer: #555555;
 
   --input-bg: rgba(255, 255, 255, .78);
   --input-border: rgba(26, 48, 78, .16);
@@ -715,8 +719,8 @@ input[type="range"]::-webkit-slider-thumb {
   width: 15px; height: 15px;
   border-radius: 50%;
   background: #fff;
-  border: 1px solid rgba(0, 0, 0, .12);
-  box-shadow: 0 2px 7px rgba(0, 0, 0, .38);
+  border: 1px solid rgba(18,18,18, .12);
+  box-shadow: 0 2px 7px rgba(18,18,18, .38);
   cursor: default;
   transition: transform .14s ease;
 }
@@ -926,7 +930,7 @@ select {
 .tab.on {
   background: var(--card-bg-hi);
   color: var(--text);
-  box-shadow: 0 1px 4px rgba(0, 0, 0, .18);
+  box-shadow: 0 1px 4px rgba(18,18,18, .18);
 }
 
 /* ---------------------------------- 弹层 */
@@ -937,7 +941,7 @@ select {
   display: none;
   align-items: center;
   justify-content: center;
-  background: var(--sheet-mask, rgba(0, 0, 0, .5));
+  background: var(--sheet-mask, rgba(18,18,18, .5));
   padding: 24px;
   animation: fadeIn .16s ease;
 }
@@ -952,7 +956,7 @@ select {
   border-radius: var(--radius-xl);
   border: 1px solid var(--card-border-hi);
   background: var(--sheet-bg, var(--card-bg));
-  box-shadow: 0 28px 90px rgba(0, 0, 0, .55);
+  box-shadow: 0 28px 90px rgba(18,18,18, .55);
   animation: sheetIn .2s cubic-bezier(.2, .8, .3, 1);
 }
 @keyframes sheetIn { from { opacity: 0; transform: translateY(10px) scale(.985) } to { opacity: 1; transform: none } }
@@ -975,7 +979,7 @@ select {
   border-radius: var(--radius-lg);
   border: 1px solid var(--card-border-hi);
   background: var(--card-bg-hi);
-  box-shadow: 0 18px 50px rgba(0, 0, 0, .42);
+  box-shadow: 0 18px 50px rgba(18,18,18, .42);
   backdrop-filter: blur(20px);
 }
 .progress-card.on { display: block; animation: sheetIn .18s ease; }
@@ -1175,7 +1179,7 @@ html.has-bg .bg-layer::after {
 .ts-field output { font-family: var(--font-mono); font-size: 9.5px; color: var(--accent); }
 .ts-field input[type="text"], .ts-field select, .ts-share {
   width: 100%; height: 28px; border-radius: 6px; border: 1px solid var(--input-border);
-  background: rgba(0, 0, 0, .16); color: var(--text); font: inherit; font-size: 11px; padding: 0 8px; outline: none;
+  background: rgba(18,18,18, .16); color: var(--text); font: inherit; font-size: 11px; padding: 0 8px; outline: none;
 }
 html[data-theme="light"] .ts-field input[type="text"], html[data-theme="light"] .ts-field select, html[data-theme="light"] .ts-share { background: rgba(255, 255, 255, .7); }
 .ts-field input[type="range"] { width: 100%; accent-color: var(--accent); height: 18px; }
@@ -1196,13 +1200,13 @@ html[data-theme="light"] .ts-field input[type="text"], html[data-theme="light"] 
 .ts-preset-desc { font-size: 10px; color: var(--text-dim); line-height: 1.45; min-height: 28px; }
 .ts-preset-use { font-size: 9.5px; color: var(--accent); font-family: var(--font-mono); margin-top: 2px; }
 .ts-pick-status { font-size: 10.5px; color: var(--text-dim); margin-top: 8px; word-break: break-all; }
-.ts-pick-box { position: fixed; z-index: 9998; pointer-events: none; border: 1.5px solid var(--accent); background: var(--accent-soft); border-radius: 4px; box-shadow: 0 0 0 1px rgba(0, 0, 0, .35); transition: all .06s linear; }
+.ts-pick-box { position: fixed; z-index: 9998; pointer-events: none; border: 1.5px solid var(--accent); background: var(--accent-soft); border-radius: 4px; box-shadow: 0 0 0 1px rgba(18,18,18, .35); transition: all .06s linear; }
 body.theme-picking, body.theme-picking * { cursor: crosshair !important; }
 .ts-inspector { margin-top: 10px; padding: 12px; border: 1px solid var(--accent-line); border-radius: 10px; background: var(--accent-soft); }
 .ts-inspector-title { font: 10px var(--font-mono); color: var(--accent); word-break: break-all; margin-bottom: 8px; }
 .ts-inspector-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 7px; }
 .ts-inspector-grid label { display: flex; flex-direction: column; gap: 3px; font-size: 9px; font-family: var(--font-mono); color: var(--text-dim); }
-.ts-inspector-grid input { height: 26px; border-radius: 5px; border: 1px solid var(--input-border); background: rgba(0, 0, 0, .18); color: var(--text); font: 10px var(--font-mono); padding: 0 7px; }
+.ts-inspector-grid input { height: 26px; border-radius: 5px; border: 1px solid var(--input-border); background: rgba(18,18,18, .18); color: var(--text); font: 10px var(--font-mono); padding: 0 7px; }
 html[data-theme="light"] .ts-inspector-grid input { background: rgba(255, 255, 255, .7); }
 .ts-overrides { display: flex; flex-direction: column; gap: 6px; margin-top: 12px; }
 .ts-override-row { display: flex; align-items: center; gap: 8px; padding: 7px 9px; border-radius: 7px; background: var(--input-bg); border: 1px solid var(--input-border); }
@@ -1210,7 +1214,7 @@ html[data-theme="light"] .ts-inspector-grid input { background: rgba(255, 255, 2
 .ts-override-count { font: 9px var(--font-mono); color: var(--text-dimmer); }
 .ts-css, .ts-json {
   width: 100%; min-height: 240px; margin-top: 10px; resize: vertical; box-sizing: border-box;
-  border-radius: 9px; border: 1px solid var(--input-border); background: rgba(0, 0, 0, .2);
+  border-radius: 9px; border: 1px solid var(--input-border); background: rgba(18,18,18, .2);
   color: var(--text); font: 11px/1.6 var(--font-mono); padding: 11px; outline: none;
 }
 .ts-json { min-height: 280px; }

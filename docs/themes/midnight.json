@@ -51,8 +51,8 @@
     "mono": "Menlo, \"SF Mono\", ui-monospace, \"Cascadia Mono\", \"DejaVu Sans Mono\", monospace"
   },
   "effects": {
-    "shadow": "0 20px 44px -26px rgba(0, 0, 0, .95)",
-    "shadowPop": "0 26px 70px -28px rgba(0, 0, 0, .85)",
+    "shadow": "0 20px 44px -26px rgba(18,18,18, .95)",
+    "shadowPop": "0 26px 70px -28px rgba(18,18,18, .85)",
     "borderWidth": 1
   },
   "background": {

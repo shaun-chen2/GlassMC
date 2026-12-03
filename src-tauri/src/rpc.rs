@@ -355,7 +355,7 @@ fn dispatch(method: &str, params: &Value) -> Result<Value, (i64, String)> {
         }
         "theme_get" => Ok(theme::load_raw().unwrap_or(Value::Null)),
         "theme_save" => {
-            let v = p("theme");
+            let v = theme::normalize(p("theme"));
             theme::save_raw(&v).map_err(bad)?;
             Ok(v)
         }
@@ -371,6 +371,7 @@ fn dispatch(method: &str, params: &Value) -> Result<Value, (i64, String)> {
             .map_err(bad),
         "theme_market_get" => core::boot::runtime()
             .block_on(theme::theme_market_get(s("id")))
+            .map(theme::normalize)
             .map_err(bad),
         "shutdown" => Ok(json!({"ok": true, "shutdown": true})),
         _ => Err((-32601, format!("未知方法：{method}"))),

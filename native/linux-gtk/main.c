@@ -815,11 +815,11 @@ static void on_theme(GtkButton *b, gpointer data) {
     if (!id) return;
     g_free(a->theme_id); a->theme_id = g_strdup(id);
     const char *accent = "#5F9FD6", *shell = "#080E18", *sidebar = "#040910", *text = "#EDF4FD", *border = "#88B4DC";
-    if (g_strcmp0(id, "paper") == 0) { accent = "#2F6FED"; shell = "#F7FAFE"; sidebar = "#FFFFFF"; text = "#101D33"; border = "#1A304E"; }
+    if (g_strcmp0(id, "paper") == 0) { accent = "#2F6FED"; shell = "#F7FAFE"; sidebar = "#FFFFFF"; text = "#222222"; border = "#333333"; }
     else if (g_strcmp0(id, "midnight") == 0) { accent = "#38BDF8"; shell = "#05070B"; sidebar = "#03050A"; text = "#E5EEF9"; border = "#2F4A63"; }
     else if (g_strcmp0(id, "neon") == 0) { accent = "#F472B6"; shell = "#0B0714"; sidebar = "#080410"; text = "#F5E9FF"; border = "#8B5CF6"; }
     else if (g_strcmp0(id, "forest") == 0) { accent = "#4ADE80"; shell = "#07110C"; sidebar = "#040C08"; text = "#E8F5EC"; border = "#3F6B52"; }
-    else if (g_strcmp0(id, "contrast") == 0) { accent = "#FFD400"; shell = "#000000"; sidebar = "#000000"; text = "#FFFFFF"; border = "#FFFFFF"; }
+    else if (g_strcmp0(id, "contrast") == 0) { accent = "#FFD400"; shell = "#121212"; sidebar = "#121212"; text = "#FFFFFF"; border = "#FFFFFF"; }
     g_free(a->accent); a->accent = g_strdup(accent);
     g_free(a->shell); a->shell = g_strdup(shell);
     g_free(a->sidebar); a->sidebar = g_strdup(sidebar);
