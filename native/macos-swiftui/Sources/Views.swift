@@ -163,6 +163,7 @@ struct RootView: View {
                     case .versions: VersionsView(app: app)
                     case .install: InstallView(app: app)
                     case .mods: ModsView(app: app)
+                    case .saves: SavesView(app: app)
                     case .accounts: AccountsView(app: app)
                     case .settings: SettingsView(app: app)
                     case .theme: ThemeView(app: app)
@@ -909,5 +910,80 @@ struct ModsView: View {
             }
         }
         .onAppear { app.loadMods() }
+    }
+}
+
+
+// MARK: - 存档
+
+struct SavesView: View {
+    @ObservedObject var app: AppState
+
+    var body: some View {
+        GlassCard(app: app) {
+            HStack {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("存档").font(.system(size: 18, weight: .bold, design: .rounded)).foregroundStyle(app.textColor)
+                    Text(app.selectedVersion.isEmpty ? "先选择版本" : app.selectedVersion)
+                        .font(.system(size: 10.5)).foregroundStyle(app.dimText)
+                }
+                Spacer()
+                Button("刷新") { app.loadSaves() }
+                    .buttonStyle(.borderless).font(.system(size: 11)).foregroundStyle(app.accent)
+            }
+        }
+
+        GlassCard(app: app) {
+            VStack(alignment: .leading, spacing: 5) {
+                Text("世界").font(.system(size: 12.5, weight: .semibold)).foregroundStyle(app.textColor)
+                if app.saves.isEmpty {
+                    Text("没有存档，或还没读取。").font(.system(size: 11)).foregroundStyle(app.dimText)
+                } else {
+                    ForEach(app.saves) { w in
+                        HStack(spacing: 8) {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(w.name).font(.system(size: 11.5)).foregroundStyle(app.textColor)
+                                Text("\(String(format: "%.1f", w.playHours)) 小时 · \(w.sizeBytes / 1024 / 1024) MB")
+                                    .font(.system(size: 9.5, design: .monospaced)).foregroundStyle(app.dimText)
+                            }
+                            Spacer()
+                            Button("备份") { app.backupWorld(w) }
+                                .buttonStyle(.borderless).font(.system(size: 10.5)).foregroundStyle(app.accent)
+                                .disabled(app.busy)
+                        }
+                        .padding(.vertical, 3)
+                        Divider().opacity(0.35)
+                    }
+                }
+            }
+        }
+
+        GlassCard(app: app) {
+            VStack(alignment: .leading, spacing: 5) {
+                Text("备份").font(.system(size: 12.5, weight: .semibold)).foregroundStyle(app.textColor)
+                if app.backups.isEmpty {
+                    Text("还没有备份。").font(.system(size: 11)).foregroundStyle(app.dimText)
+                } else {
+                    ForEach(app.backups) { b in
+                        HStack(spacing: 8) {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(b.label.isEmpty ? b.world : b.label).font(.system(size: 11)).foregroundStyle(app.textColor)
+                                Text(Date(timeIntervalSince1970: TimeInterval(b.created)).formatted(date: .abbreviated, time: .shortened))
+                                    .font(.system(size: 9.5)).foregroundStyle(app.dimText)
+                            }
+                            Spacer()
+                            Button("还原") { app.restoreBackup(b) }
+                                .buttonStyle(.borderless).font(.system(size: 10.5)).foregroundStyle(app.accent)
+                                .disabled(app.busy)
+                            Button("删除") { app.deleteBackup(b) }
+                                .buttonStyle(.borderless).font(.system(size: 10.5)).foregroundStyle(.red)
+                        }
+                        .padding(.vertical, 3)
+                        Divider().opacity(0.35)
+                    }
+                }
+            }
+        }
+        .onAppear { app.loadSaves() }
     }
 }

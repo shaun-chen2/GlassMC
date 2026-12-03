@@ -68,6 +68,30 @@ struct Bootstrap: Decodable {
     var translocated: Bool = false
 }
 
+struct WorldInfo: Decodable, Identifiable {
+    let id: String
+    var name: String = ""
+    var seed: String? = nil
+    var dayTime: Int = 0
+    var playHours: Double = 0
+    var lastPlayed: Int64 = 0
+    var sizeBytes: UInt64 = 0
+    var hasIcon: Bool = false
+    var hasScreenshots: Bool = false
+    var path: String = ""
+    var parsed: Bool = false
+}
+
+struct BackupInfo: Decodable, Identifiable {
+    let id: String
+    var versionId: String = ""
+    var world: String = ""
+    var label: String = ""
+    var created: Int64 = 0
+    var files: Int = 0
+    var folder: String = ""
+}
+
 struct SearchHit: Decodable, Identifiable {
     var id: String { projectId }
     let projectId: String

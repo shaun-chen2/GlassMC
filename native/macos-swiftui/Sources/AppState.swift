@@ -3,13 +3,14 @@ import SwiftUI
 import Combine
 
 enum NavPage: String, CaseIterable {
-    case home, versions, install, mods, accounts, settings, theme
+    case home, versions, install, mods, saves, accounts, settings, theme
     var title: String {
         switch self {
         case .home: return "首页"
         case .versions: return "版本"
         case .install: return "安装"
         case .mods: return "模组"
+        case .saves: return "存档"
         case .accounts: return "账号"
         case .settings: return "设置"
         case .theme: return "外观"
@@ -21,6 +22,7 @@ enum NavPage: String, CaseIterable {
         case .versions: return "cube.box"
         case .install: return "arrow.down.circle"
         case .mods: return "puzzlepiece.extension"
+        case .saves: return "archivebox"
         case .accounts: return "person.crop.circle"
         case .settings: return "gearshape"
         case .theme: return "paintpalette"
@@ -60,6 +62,8 @@ final class AppState: ObservableObject {
     @Published var mrLoading = false
     @Published var mrGame = ""
     @Published var mrLoader = "fabric"
+    @Published var saves: [WorldInfo] = []
+    @Published var backups: [BackupInfo] = []
 
     private var rpc: RPCClient?
     private var timer: Timer?
@@ -267,6 +271,51 @@ final class AppState: ObservableObject {
                     self.installTask = tid
                 }
             }
+        }
+    }
+
+    func loadSaves() {
+        rpc?.call("saves_list", ["versionId": selectedVersion]) { [weak self] result in
+            DispatchQueue.main.async {
+                guard let self = self else { return }
+                if case .success(let any) = result, let list = try? decodeJSON(any, [WorldInfo].self) {
+                    self.saves = list
+                }
+            }
+        }
+        rpc?.call("saves_list_backups", ["versionId": selectedVersion]) { [weak self] result in
+            DispatchQueue.main.async {
+                guard let self = self else { return }
+                if case .success(let any) = result, let list = try? decodeJSON(any, [BackupInfo].self) {
+                    self.backups = list
+                }
+            }
+        }
+    }
+
+    func backupWorld(_ world: WorldInfo) {
+        busy = true
+        rpc?.call("saves_backup", ["versionId": selectedVersion, "saveId": world.id, "label": world.name], timeout: 300) { [weak self] _ in
+            DispatchQueue.main.async {
+                self?.busy = false
+                self?.loadSaves()
+            }
+        }
+    }
+
+    func restoreBackup(_ b: BackupInfo) {
+        busy = true
+        rpc?.call("saves_restore", ["versionId": selectedVersion, "backupId": b.id], timeout: 300) { [weak self] _ in
+            DispatchQueue.main.async {
+                self?.busy = false
+                self?.loadSaves()
+            }
+        }
+    }
+
+    func deleteBackup(_ b: BackupInfo) {
+        rpc?.call("saves_delete_backup", ["backupId": b.id]) { [weak self] _ in
+            DispatchQueue.main.async { self?.loadSaves() }
         }
     }
 
