@@ -36,6 +36,12 @@ public sealed partial class MainWindow : Window
     private List<InstalledMod> _mods = new();
     private string _modsVersion = "";
     private bool _modsLoading;
+    private List<SearchHit> _mrHits = new();
+    private int _mrTotal;
+    private bool _mrLoading;
+    private string _mrQuery = "";
+    private string _mrGame = "";
+    private string _mrLoader = "fabric";
 
     private SolidColorBrush CardBrush => new(WithAlpha(ParseColor(_activeTheme.Colors?.Card ?? "#FFFFFF"), _activeTheme.Alpha?.Card ?? 0.062));
     private SolidColorBrush BorderBrush => new(WithAlpha(ParseColor(_activeTheme.Colors?.Border ?? "#88B4DC"), _activeTheme.Alpha?.Border ?? 0.17));
@@ -488,7 +494,7 @@ public sealed partial class MainWindow : Window
         }
         else if (method == "task.done")
         {
-            _installProgress = 1; _installLabel = "安装完成"; _installTask = null; _ = StartAsync(); RenderPage();
+            _installProgress = 1; _installLabel = "安装完成"; _installTask = null; _modsVersion = ""; _ = StartAsync(); RenderPage();
         }
         else if (method == "task.error")
         {
@@ -506,6 +512,40 @@ public sealed partial class MainWindow : Window
         refresh.Click += async (_, _) => await LoadModsAsync();
         head.Children.Add(refresh);
         PageHost.Children.Add(Card(head));
+
+        var search = new StackPanel { Spacing = 4 };
+        search.Children.Add(Text("Modrinth 搜索", 12, true));
+        var srow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
+        var q = new TextBox { PlaceholderText = "搜索模组", Text = _mrQuery, Width = 160 };
+        q.TextChanged += (_, _) => _mrQuery = q.Text;
+        srow.Children.Add(q);
+        var g = new TextBox { PlaceholderText = "游戏版本", Text = string.IsNullOrEmpty(_mrGame) ? _selectedVersion : _mrGame, Width = 100 };
+        g.TextChanged += (_, _) => _mrGame = g.Text;
+        srow.Children.Add(g);
+        var lp = new ComboBox { ItemsSource = new[] { "fabric", "quilt", "neoforge", "forge" }, SelectedItem = _mrLoader, Width = 120 };
+        lp.SelectionChanged += (_, _) => _mrLoader = lp.SelectedItem as string ?? "fabric";
+        srow.Children.Add(lp);
+        var sb = new Button { Content = _mrLoading ? "搜索中…" : "搜索", IsEnabled = !_mrLoading };
+        sb.Click += async (_, _) => await SearchModsAsync();
+        srow.Children.Add(sb);
+        search.Children.Add(srow);
+        if (_mrHits.Count > 0)
+        {
+            search.Children.Add(Text($"找到 {_mrTotal} 个结果", 9.5, false, DimBrush));
+            foreach (var hit in _mrHits.Take(6))
+            {
+                var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
+                var info = new StackPanel { Spacing = 1 };
+                info.Children.Add(Text(hit.Title, 11, true));
+                info.Children.Add(Text(hit.Description, 9.5, false, DimBrush));
+                row.Children.Add(info);
+                var ib = new Button { Content = "安装", Tag = hit.ProjectId, IsEnabled = _installTask == null && !string.IsNullOrEmpty(_selectedVersion) };
+                ib.Click += async (_, _) => await InstallModHitAsync(hit.ProjectId);
+                row.Children.Add(ib);
+                search.Children.Add(row);
+            }
+        }
+        PageHost.Children.Add(Card(search));
 
         var list = new StackPanel { Spacing = 4 };
         if (_mods.Count == 0) list.Children.Add(Text("没有模组，或还没读取。", 10.5, false, DimBrush));
@@ -526,6 +566,43 @@ public sealed partial class MainWindow : Window
         }
         PageHost.Children.Add(Card(list));
         if (_modsVersion != (_selectedVersion)) _ = LoadModsAsync();
+    }
+
+    private async Task SearchModsAsync()
+    {
+        if (_mrLoading) return;
+        _mrLoading = true; RenderPage();
+        try
+        {
+            var game = string.IsNullOrEmpty(_mrGame) ? _selectedVersion : _mrGame;
+            var res = await _rpc.CallAsync<SearchResponse>("modrinth_search", new Dictionary<string, object>
+            {
+                ["query"] = _mrQuery, ["game"] = game, ["loader"] = _mrLoader, ["offset"] = 0
+            }, 60000);
+            _mrHits = res.Hits; _mrTotal = res.Total; _mrGame = game;
+        }
+        catch (Exception ex) { _installLabel = "模组搜索失败：" + ex.Message; }
+        _mrLoading = false; RenderPage();
+    }
+
+    private async Task InstallModHitAsync(string projectId)
+    {
+        if (_installTask != null) return;
+        _installProgress = 0; _installLabel = "准备安装模组";
+        try
+        {
+            var res = await _rpc.CallAsync("modrinth_install_start", new Dictionary<string, object>
+            {
+                ["versionId"] = _selectedVersion,
+                ["projectId"] = projectId,
+                ["game"] = string.IsNullOrEmpty(_mrGame) ? _selectedVersion : _mrGame,
+                ["loader"] = _mrLoader,
+                ["includeOptional"] = false
+            });
+            if (res.TryGetProperty("taskId", out var tid)) _installTask = tid.GetString();
+            RenderPage();
+        }
+        catch (Exception ex) { _installLabel = "模组安装启动失败：" + ex.Message; RenderPage(); }
     }
 
     private async Task LoadModsAsync()

@@ -133,6 +133,7 @@ fn method_list() -> Value {
         "screenshots_list",
         "modrinth_search",
         "modrinth_versions",
+        "modrinth_install_start",
         "shutdown"
     ])
 }

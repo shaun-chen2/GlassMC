@@ -50,6 +50,11 @@ typedef struct {
     guint remote_limit;
     JsonArray *mods;
     char *mods_version;
+    JsonArray *mr_hits;
+    int mr_total;
+    char *mr_game;
+    char *mr_loader;
+    char *mr_query;
 } App;
 
 static void rebuild(App *a);
@@ -765,6 +770,71 @@ static void on_mod_delete(GtkButton *b, gpointer data) {
     rebuild(a);
 }
 
+static void on_mod_search(GtkButton *b, gpointer data) {
+    (void)b;
+    App *a = data;
+    const char *game = (a->mr_game && *a->mr_game) ? a->mr_game : (a->selected ? a->selected : "");
+    const char *loader = (a->mr_loader && *a->mr_loader) ? a->mr_loader : "fabric";
+    const char *q = a->mr_query ? a->mr_query : "";
+    char *params = g_strdup_printf("{\"query\":\"%s\",\"game\":\"%s\",\"loader\":\"%s\",\"offset\":0}", q, game, loader);
+    JsonNode *node = rpc_call_node(a, "modrinth_search", params);
+    g_free(params);
+    if (node) {
+        if (JSON_NODE_HOLDS_OBJECT(node)) {
+            JsonObject *o = json_node_get_object(node);
+            if (json_object_has_member(o, "hits")) {
+                if (a->mr_hits) json_array_unref(a->mr_hits);
+                a->mr_hits = json_array_ref(json_object_get_array_member(o, "hits"));
+            }
+            a->mr_total = jint(o, "total");
+        }
+        json_node_unref(node);
+        rebuild(a);
+    }
+}
+
+static void on_mr_game(GtkEditable *e, gpointer data) {
+    App *a = data;
+    g_free(a->mr_game);
+    a->mr_game = g_strdup(gtk_editable_get_text(e));
+}
+
+static void on_mr_loader(GtkDropDown *dd, GParamSpec *pspec, gpointer data) {
+    (void)pspec;
+    App *a = data;
+    static const char *loaders[] = {"fabric", "quilt", "neoforge", "forge"};
+    guint i = gtk_drop_down_get_selected(dd);
+    if (i < 4) { g_free(a->mr_loader); a->mr_loader = g_strdup(loaders[i]); }
+}
+
+static void on_mr_query(GtkEditable *e, gpointer data) {
+    App *a = data;
+    g_free(a->mr_query);
+    a->mr_query = g_strdup(gtk_editable_get_text(e));
+}
+
+static void on_mod_install_hit(GtkButton *b, gpointer data) {
+    App *a = data;
+    const char *pid = g_object_get_data(G_OBJECT(b), "pid");
+    if (!pid) return;
+    const char *game = (a->mr_game && *a->mr_game) ? a->mr_game : (a->selected ? a->selected : "");
+    const char *loader = (a->mr_loader && *a->mr_loader) ? a->mr_loader : "fabric";
+    char *params = g_strdup_printf("{\"versionId\":\"%s\",\"projectId\":\"%s\",\"game\":\"%s\",\"loader\":\"%s\",\"includeOptional\":false}",
+        a->selected ? a->selected : "", pid, game, loader);
+    JsonObject *r = rpc_call(a, "modrinth_install_start", params);
+    g_free(params);
+    if (r) {
+        const char *tid = jstr(r, "taskId");
+        if (*tid) {
+            g_free(a->install_task); a->install_task = g_strdup(tid);
+            if (a->install_poll) g_source_remove(a->install_poll);
+            a->install_poll = g_timeout_add(500, poll_install, a);
+        }
+        json_object_unref(r);
+        rebuild(a);
+    }
+}
+
 static void build_mods(App *a) {
     GtkWidget *box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 8);
     GtkWidget *head = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
@@ -774,6 +844,52 @@ static void build_mods(App *a) {
     g_signal_connect(refresh, "clicked", G_CALLBACK(on_refresh_mods), a);
     gtk_box_append(GTK_BOX(head), refresh);
     gtk_box_append(GTK_BOX(box), card(head));
+
+    GtkWidget *search = gtk_box_new(GTK_ORIENTATION_VERTICAL, 4);
+    gtk_box_append(GTK_BOX(search), label("Modrinth 搜索", 12, TRUE));
+    GtkWidget *srow = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 6);
+    GtkWidget *q = gtk_entry_new();
+    gtk_entry_set_placeholder_text(GTK_ENTRY(q), "搜索模组");
+    gtk_widget_set_size_request(q, 160, -1);
+    if (a->mr_query) gtk_editable_set_text(GTK_EDITABLE(q), a->mr_query);
+    g_signal_connect(q, "changed", G_CALLBACK(on_mr_query), a);
+    gtk_box_append(GTK_BOX(srow), q);
+    GtkWidget *g = gtk_entry_new();
+    gtk_entry_set_placeholder_text(GTK_ENTRY(g), "游戏版本");
+    gtk_widget_set_size_request(g, 100, -1);
+    gtk_editable_set_text(GTK_EDITABLE(g), (a->mr_game && *a->mr_game) ? a->mr_game : (a->selected ? a->selected : ""));
+    g_signal_connect(g, "changed", G_CALLBACK(on_mr_game), a);
+    gtk_box_append(GTK_BOX(srow), g);
+    const char *loaders[] = {"fabric", "quilt", "neoforge", "forge"};
+    GtkStringList *ll = gtk_string_list_new((const char * const *)loaders);
+    GtkWidget *ld = gtk_drop_down_new(G_LIST_MODEL(ll), NULL);
+    g_signal_connect(ld, "notify::selected", G_CALLBACK(on_mr_loader), a);
+    gtk_box_append(GTK_BOX(srow), ld);
+    GtkWidget *sb = gtk_button_new_with_label("搜索");
+    g_signal_connect(sb, "clicked", G_CALLBACK(on_mod_search), a);
+    gtk_box_append(GTK_BOX(srow), sb);
+    gtk_box_append(GTK_BOX(search), srow);
+    if (a->mr_hits && json_array_get_length(a->mr_hits) > 0) {
+        char *cnt = g_strdup_printf("找到 %d 个结果", a->mr_total);
+        gtk_box_append(GTK_BOX(search), label(cnt, 9, FALSE));
+        g_free(cnt);
+        guint lim = json_array_get_length(a->mr_hits);
+        if (lim > 6) lim = 6;
+        for (guint i = 0; i < lim; i++) {
+            JsonObject *h = json_array_get_object_element(a->mr_hits, i);
+            GtkWidget *row = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 6);
+            gtk_box_append(GTK_BOX(row), label(jstr(h, "title"), 10, FALSE));
+            GtkWidget *sp = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
+            gtk_widget_set_hexpand(sp, TRUE);
+            gtk_box_append(GTK_BOX(row), sp);
+            GtkWidget *ib = gtk_button_new_with_label("安装");
+            g_object_set_data_full(G_OBJECT(ib), "pid", g_strdup(jstr(h, "projectId")), g_free);
+            g_signal_connect(ib, "clicked", G_CALLBACK(on_mod_install_hit), a);
+            gtk_box_append(GTK_BOX(row), ib);
+            gtk_box_append(GTK_BOX(search), row);
+        }
+    }
+    gtk_box_append(GTK_BOX(box), card(search));
 
     if (!a->mods || g_strcmp0(a->mods_version, a->selected ? a->selected : "") != 0)
         g_idle_add(load_mods_idle, a);

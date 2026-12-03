@@ -2,6 +2,23 @@ using System.Text.Json.Serialization;
 
 namespace GlassMC.Core;
 
+public sealed class SearchHit
+{
+    public string ProjectId { get; set; } = "";
+    public string Slug { get; set; } = "";
+    public string Title { get; set; } = "";
+    public string Description { get; set; } = "";
+    public string Author { get; set; } = "";
+    public string IconUrl { get; set; } = "";
+    public ulong Downloads { get; set; }
+}
+
+public sealed class SearchResponse
+{
+    public List<SearchHit> Hits { get; set; } = new();
+    public int Total { get; set; }
+}
+
 public sealed class InstalledMod
 {
     public string Path { get; set; } = "";
