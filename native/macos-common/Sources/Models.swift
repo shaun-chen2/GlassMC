@@ -68,6 +68,17 @@ struct Bootstrap: Decodable {
     var translocated: Bool = false
 }
 
+struct InstalledMod: Decodable, Identifiable {
+    var id: String { path }
+    let path: String
+    var fileName: String = ""
+    var modId: String = ""
+    var name: String = ""
+    var version: String = ""
+    var size: UInt64 = 0
+    var enabled: Bool = true
+}
+
 struct RemoteVersion: Decodable, Identifiable {
     let id: String
     var kind: String = "release"

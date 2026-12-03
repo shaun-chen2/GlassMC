@@ -3,12 +3,13 @@ import SwiftUI
 import Combine
 
 enum NavPage: String, CaseIterable {
-    case home, versions, install, accounts, settings, theme
+    case home, versions, install, mods, accounts, settings, theme
     var title: String {
         switch self {
         case .home: return "首页"
         case .versions: return "版本"
         case .install: return "安装"
+        case .mods: return "模组"
         case .accounts: return "账号"
         case .settings: return "设置"
         case .theme: return "外观"
@@ -19,6 +20,7 @@ enum NavPage: String, CaseIterable {
         case .home: return "house"
         case .versions: return "cube.box"
         case .install: return "arrow.down.circle"
+        case .mods: return "puzzlepiece.extension"
         case .accounts: return "person.crop.circle"
         case .settings: return "gearshape"
         case .theme: return "paintpalette"
@@ -51,6 +53,7 @@ final class AppState: ObservableObject {
     @Published var loaderVersions: [String] = []
     @Published var loaderVersion = ""
     @Published var loaderLoading = false
+    @Published var mods: [InstalledMod] = []
 
     private var rpc: RPCClient?
     private var timer: Timer?
@@ -204,6 +207,29 @@ final class AppState: ObservableObject {
     func deleteVersion(_ id: String) {
         rpc?.call("version_delete", ["versionId": id]) { [weak self] _ in
             DispatchQueue.main.async { self?.start() }
+        }
+    }
+
+    func loadMods() {
+        rpc?.call("mods_scan", ["versionId": selectedVersion]) { [weak self] result in
+            DispatchQueue.main.async {
+                guard let self = self else { return }
+                if case .success(let any) = result, let list = try? decodeJSON(any, [InstalledMod].self) {
+                    self.mods = list
+                }
+            }
+        }
+    }
+
+    func toggleMod(_ mod: InstalledMod, enabled: Bool) {
+        rpc?.call("mods_toggle", ["path": mod.path, "enabled": enabled]) { [weak self] _ in
+            DispatchQueue.main.async { self?.loadMods() }
+        }
+    }
+
+    func deleteMod(_ mod: InstalledMod) {
+        rpc?.call("mods_delete", ["path": mod.path]) { [weak self] _ in
+            DispatchQueue.main.async { self?.loadMods() }
         }
     }
 

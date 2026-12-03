@@ -162,6 +162,7 @@ struct RootView: View {
                     case .home: HomeView(app: app)
                     case .versions: VersionsView(app: app)
                     case .install: InstallView(app: app)
+                    case .mods: ModsView(app: app)
                     case .accounts: AccountsView(app: app)
                     case .settings: SettingsView(app: app)
                     case .theme: ThemeView(app: app)
@@ -823,5 +824,53 @@ struct InstallView: View {
             app.loadRemote()
             app.loadJavaCandidates()
         }
+    }
+}
+
+
+// MARK: - 模组
+
+struct ModsView: View {
+    @ObservedObject var app: AppState
+
+    var body: some View {
+        GlassCard(app: app) {
+            HStack {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("模组").font(.system(size: 18, weight: .bold, design: .rounded)).foregroundStyle(app.textColor)
+                    Text(app.selectedVersion.isEmpty ? "先选择版本" : app.selectedVersion)
+                        .font(.system(size: 10.5)).foregroundStyle(app.dimText)
+                }
+                Spacer()
+                Button("刷新") { app.loadMods() }
+                    .buttonStyle(.borderless).font(.system(size: 11)).foregroundStyle(app.accent)
+            }
+        }
+        GlassCard(app: app) {
+            VStack(alignment: .leading, spacing: 5) {
+                if app.mods.isEmpty {
+                    Text("没有模组，或还没读取。").font(.system(size: 11)).foregroundStyle(app.dimText)
+                } else {
+                    ForEach(app.mods) { mod in
+                        HStack(spacing: 8) {
+                            Toggle("", isOn: Binding(get: { mod.enabled }, set: { app.toggleMod(mod, enabled: $0) }))
+                                .labelsHidden().toggleStyle(.switch).controlSize(.mini)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(mod.name.isEmpty ? mod.fileName : mod.name)
+                                    .font(.system(size: 11.5)).foregroundStyle(app.textColor)
+                                Text("\(mod.fileName) · \(mod.version) · \(mod.size / 1024) KB")
+                                    .font(.system(size: 9.5, design: .monospaced)).foregroundStyle(app.dimText).lineLimit(1)
+                            }
+                            Spacer()
+                            Button("删除") { app.deleteMod(mod) }
+                                .buttonStyle(.borderless).font(.system(size: 10)).foregroundStyle(.red)
+                        }
+                        .padding(.vertical, 3)
+                        Divider().opacity(0.35)
+                    }
+                }
+            }
+        }
+        .onAppear { app.loadMods() }
     }
 }

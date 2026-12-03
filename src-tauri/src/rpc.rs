@@ -14,7 +14,8 @@ use serde_json::{json, Value};
 use crate::core;
 use crate::core::events::RpcSink;
 use crate::{
-    account, commands, config, game, install, java, javadl, launch, loader, manifest, paths, theme,
+    account, commands, config, game, install, java, javadl, launch, loader, manifest, modrinth,
+    mods_advanced, paths, saves, theme,
 };
 
 fn snapshot() -> Value {
@@ -110,7 +111,28 @@ fn method_list() -> Value {
         "theme_market_get",
         "rpc_methods",
         "tasks_list",
+        "task_status",
         "tasks_cancel",
+        "install_start",
+        "versions_remote",
+        "list_remote",
+        "version_detail",
+        "version_delete",
+        "loader_versions",
+        "java_candidates",
+        "loader_install_start",
+        "java_install_start",
+        "java_remove",
+        "mods_scan",
+        "mods_dir",
+        "mods_toggle",
+        "mods_delete",
+        "mods_conflicts",
+        "saves_list",
+        "saves_list_backups",
+        "screenshots_list",
+        "modrinth_search",
+        "modrinth_versions",
         "shutdown"
     ])
 }
@@ -313,6 +335,65 @@ fn dispatch(method: &str, params: &Value) -> Result<Value, (i64, String)> {
             .and_then(|v| serde_json::to_value(v).map_err(|e| bad(e.to_string()))),
         "java_candidates" => {
             serde_json::to_value(javadl::candidates()).map_err(|e| bad(e.to_string()))
+        }
+        "mods_scan" => serde_json::to_value(modrinth::scan_mods(&s("versionId")))
+            .map_err(|e| bad(e.to_string())),
+        "mods_dir" => Ok(json!(modrinth::mods_dir(&s("versionId")).to_string_lossy())),
+        "mods_toggle" => {
+            let path = s("path");
+            let enabled = params
+                .get("enabled")
+                .and_then(Value::as_bool)
+                .unwrap_or(true);
+            let next = modrinth::set_mod_enabled(&path, enabled).map_err(bad)?;
+            Ok(json!({"path": next}))
+        }
+        "mods_delete" => {
+            modrinth::delete_mod(&s("path")).map_err(bad)?;
+            Ok(json!({"ok": true}))
+        }
+        "mods_conflicts" => serde_json::to_value(mods_advanced::mods_conflicts(s("versionId")))
+            .map_err(|e| bad(e.to_string())),
+        "saves_list" => {
+            serde_json::to_value(saves::saves_list(s("versionId"))).map_err(|e| bad(e.to_string()))
+        }
+        "saves_list_backups" => serde_json::to_value(saves::saves_list_backups(s("versionId")))
+            .map_err(|e| bad(e.to_string())),
+        "screenshots_list" => serde_json::to_value(saves::screenshots_list(s("versionId")))
+            .map_err(|e| bad(e.to_string())),
+        "modrinth_search" => {
+            let query = s("query");
+            let game = params
+                .get("game")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_string();
+            let loader = params
+                .get("loader")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_string();
+            let offset = params.get("offset").and_then(Value::as_u64).unwrap_or(0) as u32;
+            core::boot::runtime()
+                .block_on(modrinth::search(&query, &game, &loader, offset, 20))
+                .map_err(bad)
+                .and_then(|v| serde_json::to_value(v).map_err(|e| bad(e.to_string())))
+        }
+        "modrinth_versions" => {
+            let game = params
+                .get("game")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_string();
+            let loader = params
+                .get("loader")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_string();
+            core::boot::runtime()
+                .block_on(modrinth::versions(&s("projectId"), &game, &loader))
+                .map_err(bad)
+                .and_then(|v| serde_json::to_value(v).map_err(|e| bad(e.to_string())))
         }
         "list_versions" => Ok(json!(manifest::scan_installed())),
         "list_accounts" => Ok(json!(account::load_all())),
