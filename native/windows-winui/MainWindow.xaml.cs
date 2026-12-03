@@ -357,24 +357,24 @@ public sealed partial class MainWindow : Window
                 info.Children.Add(Text(v.Id, 11, true));
                 info.Children.Add(Text(v.Kind, 9, false, DimBrush));
                 row.Children.Add(info);
-                var actions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4 };
+                var rowActions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4 };
                 if (_boot?.Installed.Any(x => x.Id == v.Id) == true)
                 {
-                    actions.Children.Add(Text("已安装", 9.5, false, DimBrush));
+                    rowActions.Children.Add(Text("已安装", 9.5, false, DimBrush));
                     var again = new Button { Content = "重装", Tag = v.Id, IsEnabled = _installTask == null };
                     again.Click += async (_, _) => await StartInstallAsync(v.Id);
-                    actions.Children.Add(again);
+                    rowActions.Children.Add(again);
                     var del = new Button { Content = "删除", Tag = v.Id, IsEnabled = _installTask == null };
                     del.Click += async (_, _) => await DeleteVersionAsync(v.Id);
-                    actions.Children.Add(del);
+                    rowActions.Children.Add(del);
                 }
                 else
                 {
                     var btn = new Button { Content = "安装", Tag = v.Id, IsEnabled = _installTask == null };
                     btn.Click += async (_, _) => await StartInstallAsync(v.Id);
-                    actions.Children.Add(btn);
+                    rowActions.Children.Add(btn);
                 }
-                Grid.SetColumn(actions, 1); row.Children.Add(actions);
+                Grid.SetColumn(rowActions, 1); row.Children.Add(rowActions);
                 list.Children.Add(row);
             }
             if (filtered.Count > _remoteLimit)
@@ -411,6 +411,19 @@ public sealed partial class MainWindow : Window
             RenderPage();
         }
         catch (Exception ex) { _installLabel = "加载器安装启动失败：" + ex.Message; RenderPage(); }
+    }
+
+    private async Task StartJavaAsync(int feature)
+    {
+        if (_installTask != null) return;
+        _installProgress = 0; _installLabel = $"准备安装 Java {feature}";
+        try
+        {
+            var res = await _rpc.CallAsync("java_install_start", new Dictionary<string, object> { ["feature"] = feature });
+            if (res.TryGetProperty("taskId", out var tid)) _installTask = tid.GetString();
+            RenderPage();
+        }
+        catch (Exception ex) { _installLabel = "Java 安装启动失败：" + ex.Message; RenderPage(); }
     }
 
     private async Task RemoveJavaAsync(int feature)
