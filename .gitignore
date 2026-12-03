@@ -26,3 +26,6 @@ minecraft/
 
 # 体验页构建产物（由 Scripts/build-demo.sh 生成）
 demo/site/
+
+# wrangler 本地登录缓存
+demo/.wrangler/
