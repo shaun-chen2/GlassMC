@@ -446,6 +446,27 @@ pub async fn install_mod(
     mr_version: Option<&str>,
     include_optional: bool,
 ) -> Result<InstallReport, String> {
+    install_mod_with_sink(
+        crate::core::events::sink_for(app),
+        version_id_of_game,
+        project_id,
+        game,
+        loader,
+        mr_version,
+        include_optional,
+    )
+    .await
+}
+
+pub async fn install_mod_with_sink(
+    sink: std::sync::Arc<dyn crate::core::events::EventSink>,
+    version_id_of_game: &str,
+    project_id: &str,
+    game: &str,
+    loader: &str,
+    mr_version: Option<&str>,
+    include_optional: bool,
+) -> Result<InstallReport, String> {
     // 依赖图上限：深度 4 层、总计 32 个节点。正常模组树远小于这个数，
     // 设上限只是防止作者把依赖写成一棵树时无限展开。
     const MAX_DEPTH: usize = 3;
@@ -578,7 +599,7 @@ pub async fn install_mod(
     }
 
     if !plan.is_empty() {
-        let prog = Progress::new(app, "mod:install");
+        let prog = Progress::with_sink(sink, "mod:install");
         prog.stage("下载模组", plan.len(), 0.2, 0.78);
         let sem = std::sync::Arc::new(tokio::sync::Semaphore::new(4));
         let mut handles = Vec::new();

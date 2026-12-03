@@ -690,6 +690,54 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
         head.addArrangedSubview(refresh)
         addFull(card(head), to: stack)
 
+        let searchBox = NSStackView()
+        searchBox.orientation = .vertical
+        searchBox.alignment = .leading
+        searchBox.spacing = 4
+        searchBox.addArrangedSubview(label("Modrinth 搜索", size: 12, weight: .semibold, color: store.textColor))
+        let srow = NSStackView()
+        srow.orientation = .horizontal
+        srow.spacing = 6
+        let q = NSTextField(string: store.mrQuery)
+        q.placeholderString = "搜索模组"
+        q.target = self; q.action = #selector(runModSearch(_:))
+        q.translatesAutoresizingMaskIntoConstraints = false
+        q.widthAnchor.constraint(equalToConstant: 180).isActive = true
+        srow.addArrangedSubview(q)
+        let g = NSTextField(string: store.mrGame)
+        g.placeholderString = "游戏版本"
+        g.target = self; g.action = #selector(modGameChanged(_:))
+        g.translatesAutoresizingMaskIntoConstraints = false
+        g.widthAnchor.constraint(equalToConstant: 90).isActive = true
+        srow.addArrangedSubview(g)
+        let lp = NSPopUpButton()
+        let loaders = ["fabric", "quilt", "neoforge", "forge"]
+        for l in loaders { lp.addItem(withTitle: l) }
+        if let i = loaders.firstIndex(of: store.mrLoader) { lp.selectItem(at: i) }
+        lp.target = self; lp.action = #selector(modLoaderChanged(_:))
+        srow.addArrangedSubview(lp)
+        let sb = NSButton(title: store.mrLoading ? "搜索中…" : "搜索", target: self, action: #selector(runModSearch(_:)))
+        sb.bezelStyle = .rounded
+        srow.addArrangedSubview(sb)
+        searchBox.addArrangedSubview(srow)
+        if !store.mrHits.isEmpty {
+            searchBox.addArrangedSubview(label("找到 \(store.mrTotal) 个结果", size: 9.5, color: store.dimColor))
+            for hit in store.mrHits.prefix(6) {
+                let row = NSStackView()
+                row.orientation = .horizontal
+                row.spacing = 6
+                row.addArrangedSubview(label(hit.title, size: 10.5, color: store.textColor))
+                let sp = NSView(); sp.setContentHuggingPriority(.defaultLow, for: .horizontal); row.addArrangedSubview(sp)
+                let ib = NSButton(title: "安装", target: self, action: #selector(installSearchHit(_:)))
+                ib.bezelStyle = .rounded
+                ib.tag = store.mrHits.firstIndex(where: { $0.projectId == hit.projectId }) ?? 0
+                ib.isEnabled = store.installTask == nil && !store.selectedVersion.isEmpty
+                row.addArrangedSubview(ib)
+                addFull(row, to: searchBox)
+            }
+        }
+        addFull(card(searchBox), to: stack)
+
         let list = NSStackView()
         list.orientation = .vertical
         list.alignment = .leading
@@ -727,6 +775,13 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
     }
 
     @objc private func refreshMods() { store.loadMods() }
+    @objc private func runModSearch(_ sender: Any?) { store.searchMods() }
+    @objc private func modGameChanged(_ sender: NSTextField) { store.mrGame = sender.stringValue }
+    @objc private func modLoaderChanged(_ sender: NSPopUpButton) { store.mrLoader = sender.titleOfSelectedItem ?? "fabric" }
+    @objc private func installSearchHit(_ sender: NSButton) {
+        guard sender.tag >= 0, sender.tag < store.mrHits.count else { return }
+        store.installMod(store.mrHits[sender.tag])
+    }
     @objc private func toggleModAction(_ sender: NSButton) {
         guard sender.tag >= 0, sender.tag < store.mods.count else { return }
         store.toggleMod(store.mods[sender.tag], enabled: sender.state == .on)

@@ -32,6 +32,12 @@ final class AppKitStore {
     var mods: [InstalledMod] = []
     var modsVersion = ""
     var modsLoading = false
+    var mrQuery = ""
+    var mrHits: [SearchHit] = []
+    var mrTotal = 0
+    var mrLoading = false
+    var mrGame = ""
+    var mrLoader = "fabric"
 
     var filteredRemote: [RemoteVersion] {
         let q = remoteQuery.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
@@ -87,6 +93,7 @@ final class AppKitStore {
                     let b = try decodeJSON(any, Bootstrap.self)
                     self.boot = b
                     self.selectedVersion = b.config.lastVersion.isEmpty ? (b.installed.first?.id ?? "") : b.config.lastVersion
+                    if self.mrGame.isEmpty { self.mrGame = self.selectedVersion }
                     if self.loaderGame.isEmpty { self.loaderGame = self.selectedVersion }
                     if self.loaderGame.isEmpty { self.loaderGame = b.installed.first?.id ?? "" }
                     self.memoryGB = max(1, b.config.memoryGb)
@@ -250,6 +257,40 @@ final class AppKitStore {
                     self.modsVersion = self.selectedVersion
                     self.changed()
                 }
+            }
+        }
+    }
+
+    func searchMods() {
+        guard !mrLoading else { return }
+        mrLoading = true
+        rpc.call("modrinth_search", ["query": mrQuery, "game": mrGame, "loader": mrLoader, "offset": 0], timeout: 60) { [weak self] result in
+            DispatchQueue.main.async {
+                guard let self = self else { return }
+                self.mrLoading = false
+                if case .success(let any) = result, let r = try? decodeJSON(any, SearchResponse.self) {
+                    self.mrHits = r.hits
+                    self.mrTotal = r.total
+                }
+                self.changed()
+            }
+        }
+    }
+
+    func installMod(_ hit: SearchHit) {
+        guard installTask == nil else { return }
+        installProgress = 0
+        installLabel = "准备安装 \(hit.title)"
+        rpc.call("modrinth_install_start", [
+            "versionId": selectedVersion, "projectId": hit.projectId,
+            "game": mrGame, "loader": mrLoader, "includeOptional": false
+        ], timeout: 30) { [weak self] result in
+            DispatchQueue.main.async {
+                guard let self = self else { return }
+                if case .success(let any) = result, let d = any as? [String: Any], let tid = d["taskId"] as? String {
+                    self.installTask = tid
+                }
+                self.changed()
             }
         }
     }

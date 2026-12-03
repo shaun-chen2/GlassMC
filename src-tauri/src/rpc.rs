@@ -268,6 +268,71 @@ fn start_java(feature: u32) -> Result<Value, (i64, String)> {
     Ok(json!({"taskId": task_id}))
 }
 
+fn start_mod_install(params: &Value) -> Result<Value, (i64, String)> {
+    let get = |k: &str| {
+        params
+            .get(k)
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_string()
+    };
+    let version_id = get("versionId");
+    let project_id = get("projectId");
+    if version_id.is_empty() || project_id.is_empty() {
+        return Err((-32602, "versionId/projectId 不能为空".into()));
+    }
+    let game = get("game");
+    let loader = get("loader");
+    let mr_version = params
+        .get("mrVersion")
+        .and_then(Value::as_str)
+        .map(str::to_string);
+    let include_optional = params
+        .get("includeOptional")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+
+    let task_id = crate::core::tasks::new_id("mod");
+    let cancel = crate::core::tasks::register(&task_id, "modrinth_install_start");
+    let sink = std::sync::Arc::new(RpcSink {
+        task_id: task_id.clone(),
+    });
+    task_notify(
+        "task.started",
+        &task_id,
+        json!({"method": "modrinth_install_start"}),
+    );
+    let id_for_task = task_id.clone();
+    crate::core::boot::runtime().spawn(async move {
+        let fut = modrinth::install_mod_with_sink(
+            sink,
+            &version_id,
+            &project_id,
+            &game,
+            &loader,
+            mr_version.as_deref(),
+            include_optional,
+        );
+        tokio::select! {
+            res = fut => match res {
+                Ok(report) => {
+                    crate::core::tasks::finish(&id_for_task, "done", None);
+                    task_notify("task.done", &id_for_task, serde_json::to_value(report).unwrap_or(Value::Null));
+                }
+                Err(e) => {
+                    crate::core::tasks::finish(&id_for_task, "error", Some(&e));
+                    task_notify("task.error", &id_for_task, json!({"code": -32000, "message": e}));
+                }
+            },
+            _ = crate::core::tasks::wait_cancelled(cancel.clone()) => {
+                crate::core::tasks::finish(&id_for_task, "cancelled", Some("已取消"));
+                task_notify("task.error", &id_for_task, json!({"code": -32010, "message": "已取消"}));
+            }
+        }
+    });
+    Ok(json!({"taskId": task_id}))
+}
+
 fn dispatch(method: &str, params: &Value) -> Result<Value, (i64, String)> {
     let p = |k: &str| params.get(k).cloned().unwrap_or(Value::Null);
     let s = |k: &str| {
@@ -374,11 +439,12 @@ fn dispatch(method: &str, params: &Value) -> Result<Value, (i64, String)> {
                 .unwrap_or("")
                 .to_string();
             let offset = params.get("offset").and_then(Value::as_u64).unwrap_or(0) as u32;
-            core::boot::runtime()
+            let (hits, total) = core::boot::runtime()
                 .block_on(modrinth::search(&query, &game, &loader, offset, 20))
-                .map_err(bad)
-                .and_then(|v| serde_json::to_value(v).map_err(|e| bad(e.to_string())))
+                .map_err(bad)?;
+            Ok(json!({"hits": hits, "total": total}))
         }
+        "modrinth_install_start" => start_mod_install(params),
         "modrinth_versions" => {
             let game = params
                 .get("game")

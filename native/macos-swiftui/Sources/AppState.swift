@@ -54,6 +54,12 @@ final class AppState: ObservableObject {
     @Published var loaderVersion = ""
     @Published var loaderLoading = false
     @Published var mods: [InstalledMod] = []
+    @Published var mrQuery = ""
+    @Published var mrHits: [SearchHit] = []
+    @Published var mrTotal = 0
+    @Published var mrLoading = false
+    @Published var mrGame = ""
+    @Published var mrLoader = "fabric"
 
     private var rpc: RPCClient?
     private var timer: Timer?
@@ -101,6 +107,7 @@ final class AppState: ObservableObject {
                         self.selectedVersion = b.config.lastVersion.isEmpty
                             ? (b.installed.first?.id ?? "")
                             : b.config.lastVersion
+                        if self.mrGame.isEmpty { self.mrGame = self.selectedVersion }
                         if self.loaderGame.isEmpty { self.loaderGame = self.selectedVersion }
                         if self.loaderGame.isEmpty { self.loaderGame = b.installed.first?.id ?? "" }
                         self.memoryGB = max(1, b.config.memoryGb)
@@ -221,6 +228,48 @@ final class AppState: ObservableObject {
         }
     }
 
+    func searchMods() {
+        guard !mrLoading else { return }
+        mrLoading = true
+        rpc?.call("modrinth_search", [
+            "query": mrQuery, "game": mrGame, "loader": mrLoader, "offset": 0
+        ], timeout: 60) { [weak self] result in
+            DispatchQueue.main.async {
+                guard let self = self else { return }
+                self.mrLoading = false
+                switch result {
+                case .success(let any):
+                    if let r = try? decodeJSON(any, SearchResponse.self) {
+                        self.mrHits = r.hits
+                        self.mrTotal = r.total
+                    }
+                case .failure(let e):
+                    self.status = "模组搜索失败：\(e.localizedDescription)"
+                }
+            }
+        }
+    }
+
+    func installMod(_ hit: SearchHit) {
+        guard installTask == nil else { return }
+        installProgress = 0
+        installLabel = "准备安装 \(hit.title)"
+        rpc?.call("modrinth_install_start", [
+            "versionId": selectedVersion,
+            "projectId": hit.projectId,
+            "game": mrGame,
+            "loader": mrLoader,
+            "includeOptional": false
+        ], timeout: 30) { [weak self] result in
+            DispatchQueue.main.async {
+                guard let self = self else { return }
+                if case .success(let any) = result, let d = any as? [String: Any], let tid = d["taskId"] as? String {
+                    self.installTask = tid
+                }
+            }
+        }
+    }
+
     func toggleMod(_ mod: InstalledMod, enabled: Bool) {
         rpc?.call("mods_toggle", ["path": mod.path, "enabled": enabled]) { [weak self] _ in
             DispatchQueue.main.async { self?.loadMods() }
@@ -295,6 +344,7 @@ final class AppState: ObservableObject {
             installProgress = 1
             installLabel = "安装完成"
             installTask = nil
+            loadMods()
             start()
         case "task.error":
             installLabel = "安装失败：\(p["message"] as? String ?? "未知错误")"

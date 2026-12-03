@@ -847,6 +847,43 @@ struct ModsView: View {
             }
         }
         GlassCard(app: app) {
+            VStack(alignment: .leading, spacing: 6) {
+                Text("Modrinth 搜索").font(.system(size: 12.5, weight: .semibold)).foregroundStyle(app.textColor)
+                HStack(spacing: 6) {
+                    TextField("搜索模组", text: Binding(get: { app.mrQuery }, set: { app.mrQuery = $0 }))
+                        .textFieldStyle(.plain).font(.system(size: 11))
+                        .foregroundStyle(app.textColor).frame(width: 180)
+                    TextField("游戏版本", text: Binding(get: { app.mrGame }, set: { app.mrGame = $0 }))
+                        .textFieldStyle(.plain).font(.system(size: 10.5))
+                        .foregroundStyle(app.dimText).frame(width: 90)
+                    Picker("", selection: Binding(get: { app.mrLoader }, set: { app.mrLoader = $0 })) {
+                        Text("Fabric").tag("fabric"); Text("Quilt").tag("quilt")
+                        Text("NeoForge").tag("neoforge"); Text("Forge").tag("forge")
+                    }.labelsHidden().frame(width: 120)
+                    Button(app.mrLoading ? "搜索中…" : "搜索") { app.searchMods() }
+                        .buttonStyle(.borderless).font(.system(size: 10.5)).foregroundStyle(app.accent)
+                        .disabled(app.mrLoading)
+                }
+                if !app.mrHits.isEmpty {
+                    Text("找到 \(app.mrTotal) 个结果").font(.system(size: 9.5)).foregroundStyle(app.dimText)
+                    ForEach(app.mrHits.prefix(8)) { hit in
+                        HStack(spacing: 8) {
+                            VStack(alignment: .leading, spacing: 1) {
+                                Text(hit.title).font(.system(size: 11)).foregroundStyle(app.textColor).lineLimit(1)
+                                Text(hit.description).font(.system(size: 9.5)).foregroundStyle(app.dimText).lineLimit(1)
+                            }
+                            Spacer()
+                            Button("安装") { app.installMod(hit) }
+                                .buttonStyle(.borderless).font(.system(size: 10.5)).foregroundStyle(app.accent)
+                                .disabled(app.installTask != nil || app.selectedVersion.isEmpty)
+                        }
+                        .padding(.vertical, 2)
+                    }
+                }
+            }
+        }
+
+        GlassCard(app: app) {
             VStack(alignment: .leading, spacing: 5) {
                 if app.mods.isEmpty {
                     Text("没有模组，或还没读取。").font(.system(size: 11)).foregroundStyle(app.dimText)

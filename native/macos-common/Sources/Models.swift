@@ -68,6 +68,22 @@ struct Bootstrap: Decodable {
     var translocated: Bool = false
 }
 
+struct SearchHit: Decodable, Identifiable {
+    var id: String { projectId }
+    let projectId: String
+    var slug: String = ""
+    var title: String = ""
+    var description: String = ""
+    var author: String = ""
+    var iconUrl: String = ""
+    var downloads: UInt64 = 0
+}
+
+struct SearchResponse: Decodable {
+    var hits: [SearchHit] = []
+    var total: Int = 0
+}
+
 struct InstalledMod: Decodable, Identifiable {
     var id: String { path }
     let path: String
