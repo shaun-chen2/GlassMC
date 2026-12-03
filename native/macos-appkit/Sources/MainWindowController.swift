@@ -492,6 +492,47 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
             addFull(card(pbox), to: stack)
         }
 
+        let loaderBox = NSStackView()
+        loaderBox.orientation = .vertical
+        loaderBox.alignment = .leading
+        loaderBox.spacing = 5
+        loaderBox.addArrangedSubview(label("安装加载器", size: 12, weight: .semibold, color: store.textColor))
+        let lrow = NSStackView()
+        lrow.orientation = .horizontal
+        lrow.spacing = 6
+        let gamePopup = NSPopUpButton()
+        for v in store.boot?.installed ?? [] { gamePopup.addItem(withTitle: v.id) }
+        if let i = (store.boot?.installed ?? []).firstIndex(where: { $0.id == store.loaderGame }) { gamePopup.selectItem(at: i) }
+        gamePopup.target = self; gamePopup.action = #selector(loaderGameChanged(_:))
+        lrow.addArrangedSubview(gamePopup)
+        let kindPopup = NSPopUpButton()
+        let kinds = ["fabric", "quilt", "neoforge", "forge"]
+        for k in kinds { kindPopup.addItem(withTitle: k) }
+        if let i = kinds.firstIndex(of: store.loaderKind) { kindPopup.selectItem(at: i) }
+        kindPopup.target = self; kindPopup.action = #selector(loaderKindChanged(_:))
+        lrow.addArrangedSubview(kindPopup)
+        let query = NSButton(title: store.loaderLoading ? "读取中…" : "查询版本", target: self, action: #selector(queryLoaders))
+        query.bezelStyle = .rounded
+        query.isEnabled = !store.loaderLoading && !store.loaderGame.isEmpty
+        lrow.addArrangedSubview(query)
+        loaderBox.addArrangedSubview(lrow)
+        if !store.loaderVersions.isEmpty {
+            let vrow = NSStackView()
+            vrow.orientation = .horizontal
+            vrow.spacing = 6
+            let verPopup = NSPopUpButton()
+            for v in store.loaderVersions { verPopup.addItem(withTitle: v) }
+            if let i = store.loaderVersions.firstIndex(of: store.loaderVersion) { verPopup.selectItem(at: i) }
+            verPopup.target = self; verPopup.action = #selector(loaderVersionChanged(_:))
+            vrow.addArrangedSubview(verPopup)
+            let install = NSButton(title: "安装加载器", target: self, action: #selector(installLoaderAction))
+            install.bezelStyle = .rounded
+            install.isEnabled = store.installTask == nil
+            vrow.addArrangedSubview(install)
+            loaderBox.addArrangedSubview(vrow)
+        }
+        addFull(card(loaderBox), to: stack)
+
         let javaBox = NSStackView()
         javaBox.orientation = .vertical
         javaBox.alignment = .leading
@@ -499,7 +540,15 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
         javaBox.addArrangedSubview(label("Java 运行环境", size: 12, weight: .semibold, color: store.textColor))
         if let java = store.boot?.java, !java.isEmpty {
             for j in java {
-                javaBox.addArrangedSubview(label("Java \(j.version) · \(j.vendor) · \(j.path)", size: 10, color: store.dimColor))
+                let jr = NSStackView()
+                jr.orientation = .horizontal
+                jr.spacing = 6
+                jr.addArrangedSubview(label("Java \(j.version) · \(j.vendor) · \(j.path)", size: 10, color: store.dimColor))
+                let rm = NSButton(title: "移除", target: self, action: #selector(removeJavaAction(_:)))
+                rm.bezelStyle = .rounded
+                rm.tag = j.version
+                jr.addArrangedSubview(rm)
+                javaBox.addArrangedSubview(jr)
             }
         } else {
             javaBox.addArrangedSubview(label("还没有检测到 Java。", size: 10, color: store.dimColor))
@@ -522,12 +571,24 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
         listBox.orientation = .vertical
         listBox.alignment = .leading
         listBox.spacing = 5
-        listBox.addArrangedSubview(label("正式版", size: 12, weight: .semibold, color: store.textColor))
+        let listHead = NSStackView()
+        listHead.orientation = .horizontal
+        listHead.spacing = 8
+        listHead.addArrangedSubview(label("正式版", size: 12, weight: .semibold, color: store.textColor))
+        let search = NSSearchField()
+        search.placeholderString = "搜索版本"
+        search.stringValue = store.remoteQuery
+        search.target = self
+        search.action = #selector(searchRemote(_:))
+        search.translatesAutoresizingMaskIntoConstraints = false
+        search.widthAnchor.constraint(equalToConstant: 150).isActive = true
+        listHead.addArrangedSubview(search)
+        listBox.addArrangedSubview(listHead)
         if store.remoteVersions.isEmpty {
             listBox.addArrangedSubview(label(store.remoteLoading ? "正在读取版本清单…" : "还没有读取清单。", size: 10.5, color: store.dimColor))
             store.loadRemote()
         } else {
-            for v in store.remoteVersions.prefix(80) {
+            for (idx, v) in store.filteredRemote.enumerated() {
                 let row = NSStackView()
                 row.orientation = .horizontal
                 row.spacing = 8
@@ -538,18 +599,62 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
                 row.addArrangedSubview(spacer)
                 if store.boot?.installed.contains(where: { $0.id == v.id }) == true {
                     row.addArrangedSubview(label("已安装", size: 9.5, color: store.dimColor))
+                    let again = NSButton(title: "重装", target: self, action: #selector(reinstallRemote(_:)))
+                    again.bezelStyle = .rounded
+                    again.tag = idx
+                    again.isEnabled = store.installTask == nil
+                    row.addArrangedSubview(again)
+                    let del = NSButton(title: "删除", target: self, action: #selector(deleteRemote(_:)))
+                    del.bezelStyle = .rounded
+                    del.tag = idx
+                    del.isEnabled = store.installTask == nil
+                    row.addArrangedSubview(del)
                 } else {
                     let b = NSButton(title: "安装", target: self, action: #selector(installRemote(_:)))
                     b.bezelStyle = .rounded
-                    b.tag = store.remoteVersions.firstIndex(where: { $0.id == v.id }) ?? 0
+                    b.tag = idx
                     b.isEnabled = store.installTask == nil
                     row.addArrangedSubview(b)
                 }
                 addFull(row, to: listBox)
             }
         }
+        if store.filteredRemote.count < store.remoteVersions.count {
+            let more = NSButton(title: "显示更多", target: self, action: #selector(loadMoreRemote))
+            more.bezelStyle = .rounded
+            listBox.addArrangedSubview(more)
+        }
         addFull(card(listBox), to: stack)
         return stack
+    }
+
+    @objc private func loadMoreRemote() { store.remoteLimit += 80; store.changed() }
+
+    @objc private func searchRemote(_ sender: NSSearchField) { store.remoteQuery = sender.stringValue; store.changed() }
+
+    @objc private func loaderGameChanged(_ sender: NSPopUpButton) {
+        store.loaderGame = sender.titleOfSelectedItem ?? ""
+        store.loaderVersions = []; store.loaderVersion = ""
+    }
+
+    @objc private func loaderKindChanged(_ sender: NSPopUpButton) {
+        store.loaderKind = sender.titleOfSelectedItem ?? "fabric"
+        store.loaderVersions = []; store.loaderVersion = ""
+    }
+
+    @objc private func loaderVersionChanged(_ sender: NSPopUpButton) { store.loaderVersion = sender.titleOfSelectedItem ?? "" }
+    @objc private func queryLoaders() { store.loadLoaderVersions() }
+    @objc private func installLoaderAction() { store.installLoader() }
+    @objc private func removeJavaAction(_ sender: NSButton) { store.removeJava(sender.tag) }
+
+    @objc private func reinstallRemote(_ sender: NSButton) {
+        guard sender.tag >= 0, sender.tag < store.filteredRemote.count else { return }
+        store.install(store.filteredRemote[sender.tag].id)
+    }
+
+    @objc private func deleteRemote(_ sender: NSButton) {
+        guard sender.tag >= 0, sender.tag < store.filteredRemote.count else { return }
+        store.deleteVersion(store.filteredRemote[sender.tag].id)
     }
 
     @objc private func loadRemote() { store.loadRemote() }
@@ -557,8 +662,8 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
     @objc private func cancelInstall() { store.cancelInstall() }
 
     @objc private func installRemote(_ sender: NSButton) {
-        guard sender.tag >= 0, sender.tag < store.remoteVersions.count else { return }
-        store.install(store.remoteVersions[sender.tag].id)
+        guard sender.tag >= 0, sender.tag < store.filteredRemote.count else { return }
+        store.install(store.filteredRemote[sender.tag].id)
     }
 
     @objc private func installJava(_ sender: NSButton) {

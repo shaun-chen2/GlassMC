@@ -22,6 +22,19 @@ final class AppKitStore {
     var installProgress: Double = 0
     var installLabel = ""
     var javaCandidates: [JavaCandidate] = []
+    var remoteQuery = ""
+    var remoteLimit = 80
+    var loaderKind = "fabric"
+    var loaderGame = ""
+    var loaderVersions: [String] = []
+    var loaderVersion = ""
+    var loaderLoading = false
+
+    var filteredRemote: [RemoteVersion] {
+        let q = remoteQuery.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let list = q.isEmpty ? remoteVersions : remoteVersions.filter { $0.id.lowercased().contains(q) }
+        return Array(list.prefix(remoteLimit))
+    }
     private let rpc: RPCClient
     private var pollTimer: Timer?
 
@@ -56,7 +69,7 @@ final class AppKitStore {
         return "/Applications/GlassMC.app/Contents/MacOS/GlassMC"
     }
 
-    private func changed() {
+    func changed() {
         DispatchQueue.main.async { [weak self] in self?.onChange?() }
     }
 
@@ -71,6 +84,8 @@ final class AppKitStore {
                     let b = try decodeJSON(any, Bootstrap.self)
                     self.boot = b
                     self.selectedVersion = b.config.lastVersion.isEmpty ? (b.installed.first?.id ?? "") : b.config.lastVersion
+                    if self.loaderGame.isEmpty { self.loaderGame = self.selectedVersion }
+                    if self.loaderGame.isEmpty { self.loaderGame = b.installed.first?.id ?? "" }
                     self.memoryGB = max(1, b.config.memoryGb)
                     self.running = b.running
                     self.status = b.translocated ? "从下载目录运行，首次启动会较慢" : "核心已连接"
@@ -172,6 +187,51 @@ final class AppKitStore {
                     self.changed()
                 }
             }
+        }
+    }
+
+    func loadMoreRemote() { remoteLimit += 80 }
+
+    func loadLoaderVersions() {
+        guard !loaderGame.isEmpty, !loaderLoading else { return }
+        loaderLoading = true
+        rpc.call("loader_versions", ["kind": loaderKind, "game": loaderGame], timeout: 60) { [weak self] result in
+            DispatchQueue.main.async {
+                guard let self = self else { return }
+                self.loaderLoading = false
+                if case .success(let any) = result {
+                    self.loaderVersions = (try? decodeJSON(any, [String].self)) ?? []
+                    self.loaderVersion = self.loaderVersions.first ?? ""
+                }
+                self.changed()
+            }
+        }
+    }
+
+    func installLoader() {
+        guard installTask == nil, !loaderGame.isEmpty, !loaderVersion.isEmpty else { return }
+        installProgress = 0
+        installLabel = "准备安装 \(loaderKind) \(loaderVersion)"
+        rpc.call("loader_install_start", ["kind": loaderKind, "game": loaderGame, "loaderVersion": loaderVersion], timeout: 30) { [weak self] result in
+            DispatchQueue.main.async {
+                guard let self = self else { return }
+                if case .success(let any) = result, let d = any as? [String: Any], let tid = d["taskId"] as? String {
+                    self.installTask = tid
+                }
+                self.changed()
+            }
+        }
+    }
+
+    func removeJava(_ feature: Int) {
+        rpc.call("java_remove", ["feature": feature]) { [weak self] _ in
+            DispatchQueue.main.async { self?.start() }
+        }
+    }
+
+    func deleteVersion(_ id: String) {
+        rpc.call("version_delete", ["versionId": id]) { [weak self] _ in
+            DispatchQueue.main.async { self?.start() }
         }
     }
 

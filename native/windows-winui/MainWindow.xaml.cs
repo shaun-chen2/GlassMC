@@ -25,6 +25,14 @@ public sealed partial class MainWindow : Window
     private double _installProgress;
     private string _installLabel = "";
     private string? _installVersion;
+    private string _remoteQuery = "";
+    private int _remoteLimit = 80;
+    private string _loaderKind = "fabric";
+    private string _loaderGame = "";
+    private List<string> _loaderVersions = new();
+    private string _loaderVersion = "";
+    private bool _loaderLoading;
+    private List<JavaCandidate> _javaCandidates = new();
 
     private SolidColorBrush CardBrush => new(WithAlpha(ParseColor(_activeTheme.Colors?.Card ?? "#FFFFFF"), _activeTheme.Alpha?.Card ?? 0.062));
     private SolidColorBrush BorderBrush => new(WithAlpha(ParseColor(_activeTheme.Colors?.Border ?? "#88B4DC"), _activeTheme.Alpha?.Border ?? 0.17));
@@ -274,8 +282,64 @@ public sealed partial class MainWindow : Window
             PageHost.Children.Add(Card(box));
         }
 
+        var loader = new StackPanel { Spacing = 6 };
+        loader.Children.Add(Text("安装加载器", 12, true));
+        var lrow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
+        var gameBox = new ComboBox { ItemsSource = (_boot?.Installed ?? new List<InstalledVersion>()).Select(x => x.Id).ToList(), SelectedItem = _loaderGame, Width = 150 };
+        gameBox.SelectionChanged += (_, _) => { _loaderGame = gameBox.SelectedItem as string ?? ""; _loaderVersions.Clear(); _loaderVersion = ""; };
+        lrow.Children.Add(gameBox);
+        var kindBox = new ComboBox { ItemsSource = new[] { "fabric", "quilt", "neoforge", "forge" }, SelectedItem = _loaderKind, Width = 120 };
+        kindBox.SelectionChanged += (_, _) => { _loaderKind = kindBox.SelectedItem as string ?? "fabric"; _loaderVersions.Clear(); _loaderVersion = ""; };
+        lrow.Children.Add(kindBox);
+        var query = new Button { Content = _loaderLoading ? "读取中…" : "查询版本", IsEnabled = !_loaderLoading };
+        query.Click += async (_, _) => await LoadLoaderVersionsAsync();
+        lrow.Children.Add(query);
+        loader.Children.Add(lrow);
+        if (_loaderVersions.Count > 0)
+        {
+            var vrow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
+            var verBox = new ComboBox { ItemsSource = _loaderVersions.ToList(), SelectedItem = _loaderVersion, Width = 180 };
+            verBox.SelectionChanged += (_, _) => _loaderVersion = verBox.SelectedItem as string ?? "";
+            vrow.Children.Add(verBox);
+            var install = new Button { Content = "安装加载器", IsEnabled = _installTask == null };
+            install.Click += async (_, _) => await StartLoaderAsync();
+            vrow.Children.Add(install);
+            loader.Children.Add(vrow);
+        }
+        PageHost.Children.Add(Card(loader));
+
+        var java = new StackPanel { Spacing = 5 };
+        java.Children.Add(Text("Java 运行环境", 12, true));
+        if (_boot?.Java is { Count: > 0 } js)
+        {
+            foreach (var j in js)
+            {
+                var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
+                row.Children.Add(Text($"Java {j.Version} · {j.Vendor} · {j.Path}", 10, false, DimBrush));
+                var rm = new Button { Content = "移除", Tag = j.Version };
+                rm.Click += async (_, _) => await RemoveJavaAsync(j.Version);
+                row.Children.Add(rm);
+                java.Children.Add(row);
+            }
+        }
+        else java.Children.Add(Text("还没有检测到 Java。", 10, false, DimBrush));
+        var jrow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
+        foreach (var c in _javaCandidates)
+        {
+            var b = new Button { Content = c.Installed ? $"Java {c.Feature} 已装" : $"安装 Java {c.Feature}", Tag = c.Feature, IsEnabled = !c.Installed && _installTask == null };
+            b.Click += async (_, _) => await StartJavaAsync(c.Feature);
+            jrow.Children.Add(b);
+        }
+        java.Children.Add(jrow);
+        PageHost.Children.Add(Card(java));
+
         var list = new StackPanel { Spacing = 4 };
-        list.Children.Add(Text("正式版", 12, true));
+        var listHead = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
+        listHead.Children.Add(Text("正式版", 12, true));
+        var search = new TextBox { PlaceholderText = "搜索版本", Text = _remoteQuery, Width = 160 };
+        search.TextChanged += (_, _) => { _remoteQuery = search.Text; RenderPage(); };
+        listHead.Children.Add(search);
+        list.Children.Add(listHead);
         if (_remote.Count == 0)
         {
             list.Children.Add(Text(_remoteLoading ? "正在读取版本清单…" : "还没有读取清单。", 10.5, false, DimBrush));
@@ -283,7 +347,8 @@ public sealed partial class MainWindow : Window
         }
         else
         {
-            foreach (var v in _remote.Take(80))
+            var filtered = _remote.Where(v => string.IsNullOrWhiteSpace(_remoteQuery) || v.Id.Contains(_remoteQuery, StringComparison.OrdinalIgnoreCase)).ToList();
+            foreach (var v in filtered.Take(_remoteLimit))
             {
                 var row = new Grid { ColumnSpacing = 8 };
                 row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
@@ -292,21 +357,72 @@ public sealed partial class MainWindow : Window
                 info.Children.Add(Text(v.Id, 11, true));
                 info.Children.Add(Text(v.Kind, 9, false, DimBrush));
                 row.Children.Add(info);
+                var actions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4 };
                 if (_boot?.Installed.Any(x => x.Id == v.Id) == true)
                 {
-                    var done = Text("已安装", 9.5, false, DimBrush);
-                    Grid.SetColumn(done, 1); row.Children.Add(done);
+                    actions.Children.Add(Text("已安装", 9.5, false, DimBrush));
+                    var again = new Button { Content = "重装", Tag = v.Id, IsEnabled = _installTask == null };
+                    again.Click += async (_, _) => await StartInstallAsync(v.Id);
+                    actions.Children.Add(again);
+                    var del = new Button { Content = "删除", Tag = v.Id, IsEnabled = _installTask == null };
+                    del.Click += async (_, _) => await DeleteVersionAsync(v.Id);
+                    actions.Children.Add(del);
                 }
                 else
                 {
                     var btn = new Button { Content = "安装", Tag = v.Id, IsEnabled = _installTask == null };
                     btn.Click += async (_, _) => await StartInstallAsync(v.Id);
-                    Grid.SetColumn(btn, 1); row.Children.Add(btn);
+                    actions.Children.Add(btn);
                 }
+                Grid.SetColumn(actions, 1); row.Children.Add(actions);
                 list.Children.Add(row);
+            }
+            if (filtered.Count > _remoteLimit)
+            {
+                var more = new Button { Content = "显示更多" };
+                more.Click += (_, _) => { _remoteLimit += 80; RenderPage(); };
+                list.Children.Add(more);
             }
         }
         PageHost.Children.Add(Card(list));
+    }
+
+    private async Task LoadLoaderVersionsAsync()
+    {
+        if (_loaderLoading || string.IsNullOrEmpty(_loaderGame)) return;
+        _loaderLoading = true; RenderPage();
+        try
+        {
+            _loaderVersions = await _rpc.CallAsync<List<string>>("loader_versions", new Dictionary<string, object> { ["kind"] = _loaderKind, ["game"] = _loaderGame }, 60000);
+            _loaderVersion = _loaderVersions.FirstOrDefault() ?? "";
+        }
+        catch (Exception ex) { _installLabel = "加载器版本读取失败：" + ex.Message; }
+        _loaderLoading = false; RenderPage();
+    }
+
+    private async Task StartLoaderAsync()
+    {
+        if (_installTask != null || string.IsNullOrEmpty(_loaderVersion)) return;
+        _installProgress = 0; _installLabel = $"准备安装 {_loaderKind} {_loaderVersion}";
+        try
+        {
+            var res = await _rpc.CallAsync("loader_install_start", new Dictionary<string, object> { ["kind"] = _loaderKind, ["game"] = _loaderGame, ["loaderVersion"] = _loaderVersion });
+            if (res.TryGetProperty("taskId", out var tid)) _installTask = tid.GetString();
+            RenderPage();
+        }
+        catch (Exception ex) { _installLabel = "加载器安装启动失败：" + ex.Message; RenderPage(); }
+    }
+
+    private async Task RemoveJavaAsync(int feature)
+    {
+        try { await _rpc.CallAsync("java_remove", new Dictionary<string, object> { ["feature"] = feature }); await StartAsync(); }
+        catch (Exception ex) { _installLabel = "Java 移除失败：" + ex.Message; RenderPage(); }
+    }
+
+    private async Task DeleteVersionAsync(string id)
+    {
+        try { await _rpc.CallAsync("version_delete", new Dictionary<string, object> { ["versionId"] = id }); await StartAsync(); }
+        catch (Exception ex) { _installLabel = "版本删除失败：" + ex.Message; RenderPage(); }
     }
 
     private async Task LoadRemoteAsync()
@@ -318,6 +434,7 @@ public sealed partial class MainWindow : Window
         {
             var list = await _rpc.CallAsync<List<RemoteVersion>>("versions_remote", new Dictionary<string, object> { ["includeSnapshots"] = false }, 90000);
             _remote.Clear(); _remote.AddRange(list);
+            _javaCandidates = await _rpc.CallAsync<List<JavaCandidate>>("java_candidates", null, 30000);
         }
         catch (Exception ex) { _installLabel = "远程版本读取失败：" + ex.Message; }
         _remoteLoading = false;

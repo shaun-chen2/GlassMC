@@ -31,6 +31,13 @@ public sealed class Account
     public string Source { get; set; } = "";
 }
 
+public sealed class JavaCandidate
+{
+    public int Feature { get; set; }
+    public string Label { get; set; } = "";
+    public bool Installed { get; set; }
+}
+
 public sealed class JavaInstall
 {
     public string Path { get; set; } = "";

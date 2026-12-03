@@ -705,18 +705,36 @@ struct InstallView: View {
 
         GlassCard(app: app) {
             VStack(alignment: .leading, spacing: 6) {
-                Text("正式版").font(.system(size: 12.5, weight: .semibold)).foregroundStyle(app.textColor)
+                HStack {
+                    Text("正式版").font(.system(size: 12.5, weight: .semibold)).foregroundStyle(app.textColor)
+                    Spacer()
+                    TextField("搜索版本", text: Binding(get: { app.remoteQuery }, set: { app.remoteQuery = $0 }))
+                        .textFieldStyle(.plain)
+                        .font(.system(size: 10.5))
+                        .foregroundStyle(app.textColor)
+                        .frame(width: 150)
+                }
                 if app.remoteVersions.isEmpty {
                     Text(app.remoteLoading ? "正在读取版本清单…" : "还没有读取清单。")
                         .font(.system(size: 11)).foregroundStyle(app.dimText)
                 } else {
-                    ForEach(app.remoteVersions.prefix(80)) { v in
+                    ForEach(app.filteredRemote) { v in
                         HStack(spacing: 8) {
                             Image(systemName: "shippingbox").font(.system(size: 11)).foregroundStyle(app.dimText).frame(width: 16)
                             Text(v.id).font(.system(size: 11.5, design: .monospaced)).foregroundStyle(app.textColor)
                             Spacer()
                             if app.boot?.installed.contains(where: { $0.id == v.id }) == true {
                                 Text("已安装").font(.system(size: 9.5)).foregroundStyle(app.dimText)
+                                Button("重装") { app.install(v.id) }
+                                    .buttonStyle(.borderless)
+                                    .font(.system(size: 10.5, weight: .medium))
+                                    .foregroundStyle(app.accent)
+                                    .disabled(app.installTask != nil)
+                                Button("删除") { app.deleteVersion(v.id) }
+                                    .buttonStyle(.borderless)
+                                    .font(.system(size: 10.5))
+                                    .foregroundStyle(.red)
+                                    .disabled(app.installTask != nil)
                             } else {
                                 Button("安装") { app.install(v.id) }
                                     .buttonStyle(.borderless)
@@ -728,13 +746,48 @@ struct InstallView: View {
                         .padding(.vertical, 4)
                         Divider().opacity(0.35)
                     }
-                    if app.remoteVersions.count > 80 {
-                        Text("只显示最新 80 个；更多版本在后续批次补充分页。")
-                            .font(.system(size: 9.5)).foregroundStyle(app.dimText)
+                    if app.filteredRemote.count < app.remoteVersions.count {
+                        Button("显示更多") { app.loadMoreRemote() }
+                            .buttonStyle(.borderless)
+                            .font(.system(size: 10.5))
+                            .foregroundStyle(app.accent)
                     }
                 }
             }
         }
+        GlassCard(app: app) {
+            VStack(alignment: .leading, spacing: 7) {
+                Text("安装加载器").font(.system(size: 12.5, weight: .semibold)).foregroundStyle(app.textColor)
+                HStack(spacing: 8) {
+                    Picker("游戏版本", selection: Binding(get: { app.loaderGame }, set: { app.loaderGame = $0 })) {
+                        ForEach(app.boot?.installed ?? []) { v in Text(v.id).tag(v.id) }
+                    }
+                    .labelsHidden().frame(width: 150)
+                    Picker("加载器", selection: Binding(get: { app.loaderKind }, set: { app.loaderKind = $0 })) {
+                        Text("Fabric").tag("fabric")
+                        Text("Quilt").tag("quilt")
+                        Text("NeoForge").tag("neoforge")
+                        Text("Forge").tag("forge")
+                    }
+                    .labelsHidden().frame(width: 130)
+                    Button(app.loaderLoading ? "读取中…" : "查询版本") { app.loadLoaderVersions() }
+                        .buttonStyle(.borderless).font(.system(size: 10.5)).foregroundStyle(app.accent)
+                        .disabled(app.loaderLoading || app.loaderGame.isEmpty)
+                }
+                if !app.loaderVersions.isEmpty {
+                    HStack(spacing: 8) {
+                        Picker("加载器版本", selection: Binding(get: { app.loaderVersion }, set: { app.loaderVersion = $0 })) {
+                            ForEach(app.loaderVersions, id: \.self) { v in Text(v).tag(v) }
+                        }
+                        .labelsHidden().frame(width: 190)
+                        Button("安装加载器") { app.installLoader() }
+                            .buttonStyle(PrimaryButtonStyle(color: app.accent))
+                            .disabled(app.installTask != nil)
+                    }
+                }
+            }
+        }
+
         GlassCard(app: app) {
             VStack(alignment: .leading, spacing: 6) {
                 Text("Java 运行环境").font(.system(size: 12.5, weight: .semibold)).foregroundStyle(app.textColor)
@@ -745,6 +798,9 @@ struct InstallView: View {
                             Text(j.vendor).font(.system(size: 10)).foregroundStyle(app.dimText)
                             Spacer()
                             Text(j.path).font(.system(size: 9, design: .monospaced)).foregroundStyle(app.dimText).lineLimit(1)
+                            Button("移除") { app.removeJava(j.version) }
+                                .buttonStyle(.borderless).font(.system(size: 9.5)).foregroundStyle(.red)
+                                .disabled(app.installTask != nil)
                         }
                     }
                 } else {

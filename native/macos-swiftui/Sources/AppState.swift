@@ -44,6 +44,13 @@ final class AppState: ObservableObject {
     @Published var installProgress: Double = 0
     @Published var installLabel = ""
     @Published var javaCandidates: [JavaCandidate] = []
+    @Published var remoteQuery = ""
+    @Published var remoteLimit = 80
+    @Published var loaderKind = "fabric"
+    @Published var loaderGame = ""
+    @Published var loaderVersions: [String] = []
+    @Published var loaderVersion = ""
+    @Published var loaderLoading = false
 
     private var rpc: RPCClient?
     private var timer: Timer?
@@ -91,6 +98,8 @@ final class AppState: ObservableObject {
                         self.selectedVersion = b.config.lastVersion.isEmpty
                             ? (b.installed.first?.id ?? "")
                             : b.config.lastVersion
+                        if self.loaderGame.isEmpty { self.loaderGame = self.selectedVersion }
+                        if self.loaderGame.isEmpty { self.loaderGame = b.installed.first?.id ?? "" }
                         self.memoryGB = max(1, b.config.memoryGb)
                         self.running = b.running
                         self.status = b.translocated ? "从下载目录运行，首次启动会较慢" : "核心已连接"
@@ -141,6 +150,60 @@ final class AppState: ObservableObject {
                     self.status = "远程版本读取失败：\(e.localizedDescription)"
                 }
             }
+        }
+    }
+
+    var filteredRemote: [RemoteVersion] {
+        let q = remoteQuery.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let list = q.isEmpty ? remoteVersions : remoteVersions.filter { $0.id.lowercased().contains(q) }
+        return Array(list.prefix(remoteLimit))
+    }
+
+    func loadMoreRemote() { remoteLimit += 80 }
+
+    func loadLoaderVersions() {
+        guard !loaderGame.isEmpty, !loaderLoading else { return }
+        loaderLoading = true
+        rpc?.call("loader_versions", ["kind": loaderKind, "game": loaderGame], timeout: 60) { [weak self] result in
+            DispatchQueue.main.async {
+                guard let self = self else { return }
+                self.loaderLoading = false
+                switch result {
+                case .success(let any):
+                    self.loaderVersions = (try? decodeJSON(any, [String].self)) ?? []
+                    self.loaderVersion = self.loaderVersions.first ?? ""
+                case .failure(let e):
+                    self.status = "加载器版本读取失败：\(e.localizedDescription)"
+                }
+            }
+        }
+    }
+
+    func installLoader() {
+        guard installTask == nil, !loaderGame.isEmpty, !loaderVersion.isEmpty else { return }
+        installProgress = 0
+        installLabel = "准备安装 \(loaderKind) \(loaderVersion)"
+        rpc?.call("loader_install_start", [
+            "kind": loaderKind, "game": loaderGame, "loaderVersion": loaderVersion
+        ], timeout: 30) { [weak self] result in
+            DispatchQueue.main.async {
+                guard let self = self else { return }
+                if case .success(let any) = result, let d = any as? [String: Any], let tid = d["taskId"] as? String {
+                    self.installTask = tid
+                }
+            }
+        }
+    }
+
+    func removeJava(_ feature: Int) {
+        rpc?.call("java_remove", ["feature": feature]) { [weak self] _ in
+            DispatchQueue.main.async { self?.start() }
+        }
+    }
+
+    func deleteVersion(_ id: String) {
+        rpc?.call("version_delete", ["versionId": id]) { [weak self] _ in
+            DispatchQueue.main.async { self?.start() }
         }
     }
 
