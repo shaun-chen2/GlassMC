@@ -29,6 +29,9 @@ final class AppKitStore {
     var loaderVersions: [String] = []
     var loaderVersion = ""
     var loaderLoading = false
+    var mods: [InstalledMod] = []
+    var modsVersion = ""
+    var modsLoading = false
 
     var filteredRemote: [RemoteVersion] {
         let q = remoteQuery.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
@@ -232,6 +235,34 @@ final class AppKitStore {
     func deleteVersion(_ id: String) {
         rpc.call("version_delete", ["versionId": id]) { [weak self] _ in
             DispatchQueue.main.async { self?.start() }
+        }
+    }
+
+    func loadMods() {
+        guard !modsLoading else { return }
+        modsLoading = true
+        rpc.call("mods_scan", ["versionId": selectedVersion]) { [weak self] result in
+            DispatchQueue.main.async {
+                guard let self = self else { return }
+                self.modsLoading = false
+                if case .success(let any) = result, let list = try? decodeJSON(any, [InstalledMod].self) {
+                    self.mods = list
+                    self.modsVersion = self.selectedVersion
+                    self.changed()
+                }
+            }
+        }
+    }
+
+    func toggleMod(_ mod: InstalledMod, enabled: Bool) {
+        rpc.call("mods_toggle", ["path": mod.path, "enabled": enabled]) { [weak self] _ in
+            DispatchQueue.main.async { self?.loadMods() }
+        }
+    }
+
+    func deleteMod(_ mod: InstalledMod) {
+        rpc.call("mods_delete", ["path": mod.path]) { [weak self] _ in
+            DispatchQueue.main.async { self?.loadMods() }
         }
     }
 

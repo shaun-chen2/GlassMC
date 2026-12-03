@@ -48,10 +48,13 @@ typedef struct {
     char *loader_version;
     char *remote_query;
     guint remote_limit;
+    JsonArray *mods;
+    char *mods_version;
 } App;
 
 static void rebuild(App *a);
 static void build_install(App *a);
+static void build_mods(App *a);
 static char *theme_json_string(App *a);
 static GtkWidget *card(GtkWidget *child);
 static GtkWidget *label(const char *text, int size, gboolean bold);
@@ -710,6 +713,100 @@ static void build_install(App *a) {
     gtk_box_append(GTK_BOX(a->page_host), box);
 }
 
+static void load_mods_data(App *a) {
+    const char *vid = a->selected ? a->selected : "";
+    char *params = g_strdup_printf("{\"versionId\":\"%s\"}", vid);
+    JsonNode *node = rpc_call_node(a, "mods_scan", params);
+    g_free(params);
+    if (node) {
+        if (JSON_NODE_HOLDS_ARRAY(node)) {
+            if (a->mods) json_array_unref(a->mods);
+            a->mods = json_array_ref(json_node_get_array(node));
+        }
+        json_node_unref(node);
+        g_free(a->mods_version); a->mods_version = g_strdup(vid);
+    }
+}
+
+static void on_refresh_mods(GtkButton *b, gpointer data) {
+    (void)b;
+    App *a = data;
+    load_mods_data(a);
+    rebuild(a);
+}
+
+static gboolean load_mods_idle(gpointer data) {
+    App *a = data;
+    load_mods_data(a);
+    rebuild(a);
+    return G_SOURCE_REMOVE;
+}
+
+static void on_mod_toggle(GtkCheckButton *b, gpointer data) {
+    App *a = data;
+    const char *path = g_object_get_data(G_OBJECT(b), "path");
+    gboolean on = gtk_check_button_get_active(b);
+    char *params = g_strdup_printf("{\"path\":\"%s\",\"enabled\":%s}", path, on ? "true" : "false");
+    JsonObject *r = rpc_call(a, "mods_toggle", params);
+    g_free(params);
+    if (r) json_object_unref(r);
+    load_mods_data(a);
+    rebuild(a);
+}
+
+static void on_mod_delete(GtkButton *b, gpointer data) {
+    App *a = data;
+    const char *path = g_object_get_data(G_OBJECT(b), "path");
+    char *params = g_strdup_printf("{\"path\":\"%s\"}", path);
+    JsonObject *r = rpc_call(a, "mods_delete", params);
+    g_free(params);
+    if (r) json_object_unref(r);
+    load_mods_data(a);
+    rebuild(a);
+}
+
+static void build_mods(App *a) {
+    GtkWidget *box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 8);
+    GtkWidget *head = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
+    gtk_box_append(GTK_BOX(head), label("模组", 18, TRUE));
+    gtk_box_append(GTK_BOX(head), label(a->selected ? a->selected : "先选择版本", 10, FALSE));
+    GtkWidget *refresh = gtk_button_new_with_label("刷新");
+    g_signal_connect(refresh, "clicked", G_CALLBACK(on_refresh_mods), a);
+    gtk_box_append(GTK_BOX(head), refresh);
+    gtk_box_append(GTK_BOX(box), card(head));
+
+    if (!a->mods || g_strcmp0(a->mods_version, a->selected ? a->selected : "") != 0)
+        g_idle_add(load_mods_idle, a);
+    GtkWidget *list = gtk_box_new(GTK_ORIENTATION_VERTICAL, 3);
+    if (!a->mods || json_array_get_length(a->mods) == 0) {
+        gtk_box_append(GTK_BOX(list), label("没有模组，或还没读取。", 10, FALSE));
+    } else {
+        for (guint i = 0; i < json_array_get_length(a->mods); i++) {
+            JsonObject *m = json_array_get_object_element(a->mods, i);
+            const char *path = jstr(m, "path");
+            GtkWidget *row = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 6);
+            GtkWidget *chk = gtk_check_button_new();
+            gtk_check_button_set_active(GTK_CHECK_BUTTON(chk), jbool(m, "enabled"));
+            g_object_set_data_full(G_OBJECT(chk), "path", g_strdup(path), g_free);
+            g_signal_connect(chk, "toggled", G_CALLBACK(on_mod_toggle), a);
+            gtk_box_append(GTK_BOX(row), chk);
+            const char *name = jstr(m, "name");
+            if (!*name) name = jstr(m, "fileName");
+            gtk_box_append(GTK_BOX(row), label(name, 11, FALSE));
+            GtkWidget *sp = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
+            gtk_widget_set_hexpand(sp, TRUE);
+            gtk_box_append(GTK_BOX(row), sp);
+            GtkWidget *del = gtk_button_new_with_label("删除");
+            g_object_set_data_full(G_OBJECT(del), "path", g_strdup(path), g_free);
+            g_signal_connect(del, "clicked", G_CALLBACK(on_mod_delete), a);
+            gtk_box_append(GTK_BOX(row), del);
+            gtk_box_append(GTK_BOX(list), row);
+        }
+    }
+    gtk_box_append(GTK_BOX(box), card(list));
+    gtk_box_append(GTK_BOX(a->page_host), box);
+}
+
 static void build_versions(App *a) {
     JsonArray *arr = a->boot ? json_object_get_array_member(a->boot, "installed") : NULL;
     if (!arr || json_array_get_length(arr) == 0) {
@@ -962,6 +1059,7 @@ static void rebuild(App *a) {
     if (!page) page = "home";
     if (g_strcmp0(page, "versions") == 0) build_versions(a);
     else if (g_strcmp0(page, "install") == 0) build_install(a);
+    else if (g_strcmp0(page, "mods") == 0) build_mods(a);
     else if (g_strcmp0(page, "accounts") == 0) build_accounts(a);
     else if (g_strcmp0(page, "settings") == 0) build_settings(a);
     else if (g_strcmp0(page, "theme") == 0) build_theme(a);
@@ -1076,8 +1174,8 @@ static void build_sidebar(App *a, GtkWidget *root) {
     gtk_widget_set_margin_top(brand, 14);
     gtk_widget_set_margin_start(brand, 12);
     gtk_box_append(GTK_BOX(side), brand);
-    const char *items[][2] = {{"首页", "home"}, {"版本", "versions"}, {"安装", "install"}, {"账号", "accounts"}, {"设置", "settings"}, {"外观", "theme"}};
-    for (int i = 0; i < 6; i++) {
+    const char *items[][2] = {{"首页", "home"}, {"版本", "versions"}, {"安装", "install"}, {"模组", "mods"}, {"账号", "accounts"}, {"设置", "settings"}, {"外观", "theme"}};
+    for (int i = 0; i < 7; i++) {
         GtkWidget *b = gtk_button_new_with_label(items[i][0]);
         gtk_widget_set_halign(b, GTK_ALIGN_FILL);
         gtk_widget_add_css_class(b, "nav");

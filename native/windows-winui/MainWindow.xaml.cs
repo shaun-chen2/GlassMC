@@ -33,6 +33,9 @@ public sealed partial class MainWindow : Window
     private string _loaderVersion = "";
     private bool _loaderLoading;
     private List<JavaCandidate> _javaCandidates = new();
+    private List<InstalledMod> _mods = new();
+    private string _modsVersion = "";
+    private bool _modsLoading;
 
     private SolidColorBrush CardBrush => new(WithAlpha(ParseColor(_activeTheme.Colors?.Card ?? "#FFFFFF"), _activeTheme.Alpha?.Card ?? 0.062));
     private SolidColorBrush BorderBrush => new(WithAlpha(ParseColor(_activeTheme.Colors?.Border ?? "#88B4DC"), _activeTheme.Alpha?.Border ?? 0.17));
@@ -114,6 +117,7 @@ public sealed partial class MainWindow : Window
         {
             case "versions": RenderVersions(); break;
             case "install": RenderInstall(); break;
+            case "mods": RenderMods(); break;
             case "accounts": RenderAccounts(); break;
             case "settings": RenderSettings(); break;
             case "theme": RenderTheme(); break;
@@ -491,6 +495,72 @@ public sealed partial class MainWindow : Window
             _installLabel = "安装失败：" + (p.TryGetProperty("message", out var m) ? m.GetString() : "未知错误");
             _installTask = null; RenderPage();
         }
+    }
+
+    private void RenderMods()
+    {
+        var head = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
+        head.Children.Add(Text("模组", 18, true));
+        head.Children.Add(Text(_selectedVersion, 10, false, DimBrush));
+        var refresh = new Button { Content = "刷新" };
+        refresh.Click += async (_, _) => await LoadModsAsync();
+        head.Children.Add(refresh);
+        PageHost.Children.Add(Card(head));
+
+        var list = new StackPanel { Spacing = 4 };
+        if (_mods.Count == 0) list.Children.Add(Text("没有模组，或还没读取。", 10.5, false, DimBrush));
+        foreach (var mod in _mods)
+        {
+            var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
+            var check = new CheckBox { IsChecked = mod.Enabled };
+            check.Click += async (_, _) => await ToggleModAsync(mod, check.IsChecked == true);
+            row.Children.Add(check);
+            var info = new StackPanel { Spacing = 1 };
+            info.Children.Add(Text(string.IsNullOrEmpty(mod.Name) ? mod.FileName : mod.Name, 11, true));
+            info.Children.Add(Text($"{mod.FileName} · {mod.Version}", 9, false, DimBrush));
+            row.Children.Add(info);
+            var del = new Button { Content = "删除", Tag = mod.Path };
+            del.Click += async (_, _) => await DeleteModAsync(mod.Path);
+            row.Children.Add(del);
+            list.Children.Add(row);
+        }
+        PageHost.Children.Add(Card(list));
+        if (_modsVersion != (_selectedVersion)) _ = LoadModsAsync();
+    }
+
+    private async Task LoadModsAsync()
+    {
+        if (_modsLoading) return;
+        _modsLoading = true;
+        var version = _selectedVersion;
+        try
+        {
+            _mods = await _rpc.CallAsync<List<InstalledMod>>("mods_scan", new Dictionary<string, object> { ["versionId"] = version });
+            _modsVersion = version;
+        }
+        catch { }
+        _modsLoading = false;
+        RenderPage();
+    }
+
+    private async Task ToggleModAsync(InstalledMod mod, bool enabled)
+    {
+        try
+        {
+            await _rpc.CallAsync("mods_toggle", new Dictionary<string, object> { ["path"] = mod.Path, ["enabled"] = enabled });
+            await LoadModsAsync();
+        }
+        catch { }
+    }
+
+    private async Task DeleteModAsync(string path)
+    {
+        try
+        {
+            await _rpc.CallAsync("mods_delete", new Dictionary<string, object> { ["path"] = path });
+            await LoadModsAsync();
+        }
+        catch { }
     }
 
     private void RenderAccounts()

@@ -166,7 +166,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
             navStack.topAnchor.constraint(equalTo: brand.bottomAnchor, constant: 22),
         ])
 
-        let items: [(String, String)] = [("首页", "house"), ("版本", "cube.box"), ("安装", "arrow.down.circle"), ("账号", "person.crop.circle"), ("设置", "gearshape"), ("外观", "paintpalette")]
+        let items: [(String, String)] = [("首页", "house"), ("版本", "cube.box"), ("安装", "arrow.down.circle"), ("模组", "puzzlepiece.extension"), ("账号", "person.crop.circle"), ("设置", "gearshape"), ("外观", "paintpalette")]
         for (i, item) in items.enumerated() {
             let b = NSButton(title: item.0, target: self, action: #selector(navClicked(_:)))
             b.tag = i
@@ -253,7 +253,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
         guard let window = window else { return }
         window.backgroundColor = store.shellColor
         window.contentView?.layer?.backgroundColor = store.shellColor.cgColor
-        titleLabel.stringValue = ["首页", "版本", "安装", "账号", "设置", "外观"][store.page]
+        titleLabel.stringValue = ["首页", "版本", "安装", "模组", "账号", "设置", "外观"][store.page]
         titleLabel.textColor = store.textColor
         statusLabel.stringValue = store.status
         statusLabel.textColor = store.dimColor
@@ -312,8 +312,9 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
         case 0: return homePage()
         case 1: return versionsPage()
         case 2: return installPage()
-        case 3: return accountsPage()
-        case 4: return settingsPage()
+        case 3: return modsPage()
+        case 4: return accountsPage()
+        case 5: return settingsPage()
         default: return themePage()
         }
     }
@@ -668,6 +669,71 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
 
     @objc private func installJava(_ sender: NSButton) {
         store.installJava(sender.tag)
+    }
+
+    private func modsPage() -> NSView {
+        let stack = NSStackView()
+        stack.orientation = .vertical
+        stack.alignment = .leading
+        stack.spacing = 12
+        let head = NSStackView()
+        head.orientation = .horizontal
+        head.spacing = 8
+        let title = NSStackView()
+        title.orientation = .vertical
+        title.spacing = 2
+        title.addArrangedSubview(label("模组", size: 18, weight: .semibold, color: store.textColor))
+        title.addArrangedSubview(label(store.selectedVersion.isEmpty ? "先选择版本" : store.selectedVersion, size: 10, color: store.dimColor))
+        head.addArrangedSubview(title)
+        let refresh = NSButton(title: "刷新", target: self, action: #selector(refreshMods))
+        refresh.bezelStyle = .rounded
+        head.addArrangedSubview(refresh)
+        addFull(card(head), to: stack)
+
+        let list = NSStackView()
+        list.orientation = .vertical
+        list.alignment = .leading
+        list.spacing = 4
+        if store.mods.isEmpty {
+            list.addArrangedSubview(label("没有模组，或还没读取。", size: 10.5, color: store.dimColor))
+        } else {
+            for (i, mod) in store.mods.enumerated() {
+                let row = NSStackView()
+                row.orientation = .horizontal
+                row.spacing = 8
+                let toggle = NSButton(checkboxWithTitle: "", target: self, action: #selector(toggleModAction(_:)))
+                toggle.state = mod.enabled ? .on : .off
+                toggle.tag = i
+                row.addArrangedSubview(toggle)
+                let info = NSStackView()
+                info.orientation = .vertical
+                info.spacing = 1
+                info.addArrangedSubview(label(mod.name.isEmpty ? mod.fileName : mod.name, size: 11, color: store.textColor))
+                info.addArrangedSubview(label("\(mod.fileName) · \(mod.version)", size: 9, color: store.dimColor))
+                row.addArrangedSubview(info)
+                let spacer = NSView()
+                spacer.setContentHuggingPriority(.defaultLow, for: .horizontal)
+                row.addArrangedSubview(spacer)
+                let del = NSButton(title: "删除", target: self, action: #selector(deleteModAction(_:)))
+                del.bezelStyle = .rounded
+                del.tag = i
+                row.addArrangedSubview(del)
+                addFull(row, to: list)
+            }
+        }
+        addFull(card(list), to: stack)
+        if store.modsVersion != store.selectedVersion { store.loadMods() }
+        return stack
+    }
+
+    @objc private func refreshMods() { store.loadMods() }
+    @objc private func toggleModAction(_ sender: NSButton) {
+        guard sender.tag >= 0, sender.tag < store.mods.count else { return }
+        store.toggleMod(store.mods[sender.tag], enabled: sender.state == .on)
+    }
+    @objc private func deleteModAction(_ sender: NSButton) {
+        guard sender.tag >= 0, sender.tag < store.mods.count else { return }
+        store.deleteMod(store.mods[sender.tag])
     }
 
     private func accountsPage() -> NSView {

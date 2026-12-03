@@ -2,6 +2,17 @@ using System.Text.Json.Serialization;
 
 namespace GlassMC.Core;
 
+public sealed class InstalledMod
+{
+    public string Path { get; set; } = "";
+    public string FileName { get; set; } = "";
+    public string ModId { get; set; } = "";
+    public string Name { get; set; } = "";
+    public string Version { get; set; } = "";
+    public ulong Size { get; set; }
+    public bool Enabled { get; set; } = true;
+}
+
 public sealed class RemoteVersion
 {
     public string Id { get; set; } = "";
