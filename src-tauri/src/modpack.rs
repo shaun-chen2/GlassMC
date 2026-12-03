@@ -87,7 +87,15 @@ pub async fn import(
     path: &str,
     target_name: Option<String>,
 ) -> Result<PackRecord, String> {
-    let prog = Progress::new(app, "modpack:import");
+    import_with_sink(crate::core::events::sink_for(app), path, target_name).await
+}
+
+pub async fn import_with_sink(
+    sink: std::sync::Arc<dyn crate::core::events::EventSink>,
+    path: &str,
+    target_name: Option<String>,
+) -> Result<PackRecord, String> {
+    let prog = Progress::with_sink(sink, "modpack:import");
     prog.note("读取整合包索引");
     let index = inspect(path)?;
     let game_version = index

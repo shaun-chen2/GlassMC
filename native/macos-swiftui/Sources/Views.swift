@@ -164,6 +164,7 @@ struct RootView: View {
                     case .install: InstallView(app: app)
                     case .mods: ModsView(app: app)
                     case .saves: SavesView(app: app)
+                    case .packs: PacksView(app: app)
                     case .accounts: AccountsView(app: app)
                     case .settings: SettingsView(app: app)
                     case .theme: ThemeView(app: app)
@@ -985,5 +986,60 @@ struct SavesView: View {
             }
         }
         .onAppear { app.loadSaves() }
+    }
+}
+
+
+// MARK: - 整合包
+
+struct PacksView: View {
+    @ObservedObject var app: AppState
+
+    var body: some View {
+        GlassCard(app: app) {
+            VStack(alignment: .leading, spacing: 7) {
+                Text("整合包").font(.system(size: 18, weight: .bold, design: .rounded)).foregroundStyle(app.textColor)
+                HStack(spacing: 6) {
+                    TextField("粘贴 .mrpack 路径", text: Binding(get: { app.packPath }, set: { app.packPath = $0 }))
+                        .textFieldStyle(.plain).font(.system(size: 10.5, design: .monospaced))
+                        .foregroundStyle(app.textColor)
+                    Button("检查") { app.inspectPack() }
+                        .buttonStyle(.borderless).font(.system(size: 10.5)).foregroundStyle(app.accent)
+                    Button("导入") { app.importPack() }
+                        .buttonStyle(.borderless).font(.system(size: 10.5)).foregroundStyle(app.accent)
+                        .disabled(app.installTask != nil)
+                }
+                if let p = app.packInfo {
+                    Text("\(p.name) · MC \(p.dependencies["minecraft"] ?? "?") · \(p.dependencies.count) 个依赖")
+                        .font(.system(size: 10)).foregroundStyle(app.dimText)
+                }
+                Button("导出当前版本为 .mrpack") { app.exportPack() }
+                    .buttonStyle(.borderless).font(.system(size: 10.5)).foregroundStyle(app.accent)
+                    .disabled(app.selectedVersion.isEmpty)
+            }
+        }
+
+        GlassCard(app: app) {
+            VStack(alignment: .leading, spacing: 5) {
+                Text("已导入").font(.system(size: 12.5, weight: .semibold)).foregroundStyle(app.textColor)
+                if app.packs.isEmpty {
+                    Text("还没有导入整合包。").font(.system(size: 11)).foregroundStyle(app.dimText)
+                } else {
+                    ForEach(app.packs) { p in
+                        HStack {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(p.name).font(.system(size: 11.5)).foregroundStyle(app.textColor)
+                                Text("\(p.gameVersion) · \(p.loader) \(p.loaderVersion) · \(p.modCount) 个文件")
+                                    .font(.system(size: 9.5, design: .monospaced)).foregroundStyle(app.dimText)
+                            }
+                            Spacer()
+                        }
+                        .padding(.vertical, 3)
+                        Divider().opacity(0.35)
+                    }
+                }
+            }
+        }
+        .onAppear { app.loadPacks() }
     }
 }

@@ -68,6 +68,25 @@ struct Bootstrap: Decodable {
     var translocated: Bool = false
 }
 
+struct PackIndex: Decodable {
+    var formatVersion: Int = 1
+    var game: String = "minecraft"
+    var versionId: String = ""
+    var name: String = ""
+    var summary: String = ""
+    var dependencies: [String: String] = [:]
+}
+
+struct PackRecord: Decodable, Identifiable {
+    var id: String { instanceId }
+    var instanceId: String = ""
+    var name: String = ""
+    var gameVersion: String = ""
+    var loader: String = ""
+    var loaderVersion: String = ""
+    var modCount: Int = 0
+}
+
 struct WorldInfo: Decodable, Identifiable {
     let id: String
     var name: String = ""

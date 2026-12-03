@@ -14,8 +14,8 @@ use serde_json::{json, Value};
 use crate::core;
 use crate::core::events::RpcSink;
 use crate::{
-    account, commands, config, game, install, java, javadl, launch, loader, manifest, modrinth,
-    mods_advanced, paths, saves, theme,
+    account, commands, config, game, install, java, javadl, launch, loader, manifest, modpack,
+    modrinth, mods_advanced, paths, saves, theme,
 };
 
 fn snapshot() -> Value {
@@ -135,6 +135,10 @@ fn method_list() -> Value {
         "saves_delete_backup",
         "saves_datapacks",
         "screenshots_list",
+        "modpack_inspect",
+        "modpack_list",
+        "modpack_export",
+        "modpack_import_start",
         "modrinth_search",
         "modrinth_versions",
         "modrinth_install_start",
@@ -258,6 +262,52 @@ fn start_java(feature: u32) -> Result<Value, (i64, String)> {
                 Ok(java) => {
                     crate::core::tasks::finish(&id_for_task, "done", None);
                     task_notify("task.done", &id_for_task, serde_json::to_value(java).unwrap_or(Value::Null));
+                }
+                Err(e) => {
+                    crate::core::tasks::finish(&id_for_task, "error", Some(&e));
+                    task_notify("task.error", &id_for_task, json!({"code": -32000, "message": e}));
+                }
+            },
+            _ = crate::core::tasks::wait_cancelled(cancel.clone()) => {
+                crate::core::tasks::finish(&id_for_task, "cancelled", Some("已取消"));
+                task_notify("task.error", &id_for_task, json!({"code": -32010, "message": "已取消"}));
+            }
+        }
+    });
+    Ok(json!({"taskId": task_id}))
+}
+
+fn start_modpack_import(params: &Value) -> Result<Value, (i64, String)> {
+    let path = params
+        .get("path")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .to_string();
+    if path.is_empty() {
+        return Err((-32602, "path 不能为空".into()));
+    }
+    let name = params
+        .get("name")
+        .and_then(Value::as_str)
+        .map(str::to_string);
+    let task_id = crate::core::tasks::new_id("modpack");
+    let cancel = crate::core::tasks::register(&task_id, "modpack_import_start");
+    let sink = std::sync::Arc::new(RpcSink {
+        task_id: task_id.clone(),
+    });
+    task_notify(
+        "task.started",
+        &task_id,
+        json!({"method": "modpack_import_start"}),
+    );
+    let id_for_task = task_id.clone();
+    crate::core::boot::runtime().spawn(async move {
+        let fut = modpack::import_with_sink(sink, &path, name);
+        tokio::select! {
+            res = fut => match res {
+                Ok(record) => {
+                    crate::core::tasks::finish(&id_for_task, "done", None);
+                    task_notify("task.done", &id_for_task, serde_json::to_value(record).unwrap_or(Value::Null));
                 }
                 Err(e) => {
                     crate::core::tasks::finish(&id_for_task, "error", Some(&e));
@@ -431,6 +481,23 @@ fn dispatch(method: &str, params: &Value) -> Result<Value, (i64, String)> {
             .map_err(|e| bad(e.to_string())),
         "screenshots_list" => serde_json::to_value(saves::screenshots_list(s("versionId")))
             .map_err(|e| bad(e.to_string())),
+        "modpack_inspect" => {
+            serde_json::to_value(modpack::inspect(&s("path"))).map_err(|e| bad(e.to_string()))
+        }
+        "modpack_list" => {
+            serde_json::to_value(modpack::list_imported()).map_err(|e| bad(e.to_string()))
+        }
+        "modpack_export" => {
+            let out = modpack::export(
+                &s("versionId"),
+                &s("destination"),
+                &s("name"),
+                &s("summary"),
+            )
+            .map_err(bad)?;
+            Ok(json!({"path": out}))
+        }
+        "modpack_import_start" => start_modpack_import(params),
         "modrinth_search" => {
             let query = s("query");
             let game = params

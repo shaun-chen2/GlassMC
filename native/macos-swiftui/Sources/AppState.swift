@@ -3,7 +3,7 @@ import SwiftUI
 import Combine
 
 enum NavPage: String, CaseIterable {
-    case home, versions, install, mods, saves, accounts, settings, theme
+    case home, versions, install, mods, saves, packs, accounts, settings, theme
     var title: String {
         switch self {
         case .home: return "首页"
@@ -11,6 +11,7 @@ enum NavPage: String, CaseIterable {
         case .install: return "安装"
         case .mods: return "模组"
         case .saves: return "存档"
+        case .packs: return "整合包"
         case .accounts: return "账号"
         case .settings: return "设置"
         case .theme: return "外观"
@@ -23,6 +24,7 @@ enum NavPage: String, CaseIterable {
         case .install: return "arrow.down.circle"
         case .mods: return "puzzlepiece.extension"
         case .saves: return "archivebox"
+        case .packs: return "shippingbox"
         case .accounts: return "person.crop.circle"
         case .settings: return "gearshape"
         case .theme: return "paintpalette"
@@ -64,6 +66,9 @@ final class AppState: ObservableObject {
     @Published var mrLoader = "fabric"
     @Published var saves: [WorldInfo] = []
     @Published var backups: [BackupInfo] = []
+    @Published var packPath = ""
+    @Published var packInfo: PackIndex?
+    @Published var packs: [PackRecord] = []
 
     private var rpc: RPCClient?
     private var timer: Timer?
@@ -271,6 +276,57 @@ final class AppState: ObservableObject {
                     self.installTask = tid
                 }
             }
+        }
+    }
+
+    func inspectPack() {
+        guard !packPath.isEmpty else { return }
+        rpc?.call("modpack_inspect", ["path": packPath], timeout: 60) { [weak self] result in
+            DispatchQueue.main.async {
+                guard let self = self else { return }
+                switch result {
+                case .success(let any):
+                    self.packInfo = try? decodeJSON(any, PackIndex.self)
+                case .failure(let e):
+                    self.status = "整合包检查失败：\(e.localizedDescription)"
+                }
+            }
+        }
+    }
+
+    func importPack() {
+        guard installTask == nil, !packPath.isEmpty else { return }
+        installProgress = 0
+        installLabel = "准备导入整合包"
+        rpc?.call("modpack_import_start", ["path": packPath], timeout: 30) { [weak self] result in
+            DispatchQueue.main.async {
+                guard let self = self else { return }
+                if case .success(let any) = result, let d = any as? [String: Any], let tid = d["taskId"] as? String {
+                    self.installTask = tid
+                }
+            }
+        }
+    }
+
+    func loadPacks() {
+        rpc?.call("modpack_list") { [weak self] result in
+            DispatchQueue.main.async {
+                guard let self = self else { return }
+                if case .success(let any) = result, let list = try? decodeJSON(any, [PackRecord].self) {
+                    self.packs = list
+                }
+            }
+        }
+    }
+
+    func exportPack() {
+        guard !selectedVersion.isEmpty else { return }
+        let dest = NSString(string: "~/Downloads/\(selectedVersion).mrpack").expandingTildeInPath
+        rpc?.call("modpack_export", [
+            "versionId": selectedVersion, "destination": dest,
+            "name": selectedVersion, "summary": "GlassMC 导出"
+        ], timeout: 300) { [weak self] _ in
+            DispatchQueue.main.async { self?.loadPacks() }
         }
     }
 
