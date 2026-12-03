@@ -38,6 +38,10 @@ final class AppKitStore {
     var mrLoading = false
     var mrGame = ""
     var mrLoader = "fabric"
+    var saves: [WorldInfo] = []
+    var backups: [BackupInfo] = []
+    var savesVersion = ""
+    var savesLoading = false
 
     var filteredRemote: [RemoteVersion] {
         let q = remoteQuery.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
@@ -292,6 +296,49 @@ final class AppKitStore {
                 }
                 self.changed()
             }
+        }
+    }
+
+    func loadSaves() {
+        guard !savesLoading else { return }
+        savesLoading = true
+        let v = selectedVersion
+        rpc.call("saves_list", ["versionId": v]) { [weak self] result in
+            guard let self = self else { return }
+            if case .success(let any) = result, let list = try? decodeJSON(any, [WorldInfo].self) {
+                self.saves = list
+            }
+            self.rpc.call("saves_list_backups", ["versionId": v]) { [weak self] result2 in
+                DispatchQueue.main.async {
+                    guard let self = self else { return }
+                    if case .success(let any) = result2, let list = try? decodeJSON(any, [BackupInfo].self) {
+                        self.backups = list
+                    }
+                    self.savesLoading = false
+                    self.savesVersion = v
+                    self.changed()
+                }
+            }
+        }
+    }
+
+    func backupWorld(_ world: WorldInfo) {
+        busy = true
+        rpc.call("saves_backup", ["versionId": selectedVersion, "saveId": world.id, "label": world.name], timeout: 300) { [weak self] _ in
+            DispatchQueue.main.async { self?.busy = false; self?.loadSaves() }
+        }
+    }
+
+    func restoreBackup(_ b: BackupInfo) {
+        busy = true
+        rpc.call("saves_restore", ["versionId": selectedVersion, "backupId": b.id], timeout: 300) { [weak self] _ in
+            DispatchQueue.main.async { self?.busy = false; self?.loadSaves() }
+        }
+    }
+
+    func deleteBackup(_ b: BackupInfo) {
+        rpc.call("saves_delete_backup", ["backupId": b.id]) { [weak self] _ in
+            DispatchQueue.main.async { self?.loadSaves() }
         }
     }
 

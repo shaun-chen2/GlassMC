@@ -2,6 +2,32 @@ using System.Text.Json.Serialization;
 
 namespace GlassMC.Core;
 
+public sealed class WorldInfo
+{
+    public string Id { get; set; } = "";
+    public string Name { get; set; } = "";
+    public string? Seed { get; set; }
+    public long DayTime { get; set; }
+    public double PlayHours { get; set; }
+    public long LastPlayed { get; set; }
+    public ulong SizeBytes { get; set; }
+    public bool HasIcon { get; set; }
+    public bool HasScreenshots { get; set; }
+    public string Path { get; set; } = "";
+    public bool Parsed { get; set; }
+}
+
+public sealed class BackupInfo
+{
+    public string Id { get; set; } = "";
+    public string VersionId { get; set; } = "";
+    public string World { get; set; } = "";
+    public string Label { get; set; } = "";
+    public long Created { get; set; }
+    public int Files { get; set; }
+    public string Folder { get; set; } = "";
+}
+
 public sealed class SearchHit
 {
     public string ProjectId { get; set; } = "";

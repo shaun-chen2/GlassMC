@@ -166,7 +166,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
             navStack.topAnchor.constraint(equalTo: brand.bottomAnchor, constant: 22),
         ])
 
-        let items: [(String, String)] = [("首页", "house"), ("版本", "cube.box"), ("安装", "arrow.down.circle"), ("模组", "puzzlepiece.extension"), ("账号", "person.crop.circle"), ("设置", "gearshape"), ("外观", "paintpalette")]
+        let items: [(String, String)] = [("首页", "house"), ("版本", "cube.box"), ("安装", "arrow.down.circle"), ("模组", "puzzlepiece.extension"), ("存档", "archivebox"), ("账号", "person.crop.circle"), ("设置", "gearshape"), ("外观", "paintpalette")]
         for (i, item) in items.enumerated() {
             let b = NSButton(title: item.0, target: self, action: #selector(navClicked(_:)))
             b.tag = i
@@ -253,7 +253,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
         guard let window = window else { return }
         window.backgroundColor = store.shellColor
         window.contentView?.layer?.backgroundColor = store.shellColor.cgColor
-        titleLabel.stringValue = ["首页", "版本", "安装", "模组", "账号", "设置", "外观"][store.page]
+        titleLabel.stringValue = ["首页", "版本", "安装", "模组", "存档", "账号", "设置", "外观"][store.page]
         titleLabel.textColor = store.textColor
         statusLabel.stringValue = store.status
         statusLabel.textColor = store.dimColor
@@ -313,8 +313,9 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
         case 1: return versionsPage()
         case 2: return installPage()
         case 3: return modsPage()
-        case 4: return accountsPage()
-        case 5: return settingsPage()
+        case 4: return savesPage()
+        case 5: return accountsPage()
+        case 6: return settingsPage()
         default: return themePage()
         }
     }
@@ -789,6 +790,104 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
     @objc private func deleteModAction(_ sender: NSButton) {
         guard sender.tag >= 0, sender.tag < store.mods.count else { return }
         store.deleteMod(store.mods[sender.tag])
+    }
+
+    private func savesPage() -> NSView {
+        let stack = NSStackView()
+        stack.orientation = .vertical
+        stack.alignment = .leading
+        stack.spacing = 12
+        let head = NSStackView()
+        head.orientation = .horizontal
+        head.spacing = 8
+        let title = NSStackView()
+        title.orientation = .vertical
+        title.spacing = 2
+        title.addArrangedSubview(label("存档", size: 18, weight: .semibold, color: store.textColor))
+        title.addArrangedSubview(label(store.selectedVersion.isEmpty ? "先选择版本" : store.selectedVersion, size: 10, color: store.dimColor))
+        head.addArrangedSubview(title)
+        let refresh = NSButton(title: "刷新", target: self, action: #selector(refreshSaves))
+        refresh.bezelStyle = .rounded
+        head.addArrangedSubview(refresh)
+        addFull(card(head), to: stack)
+
+        let worlds = NSStackView()
+        worlds.orientation = .vertical
+        worlds.alignment = .leading
+        worlds.spacing = 4
+        worlds.addArrangedSubview(label("世界", size: 12, weight: .semibold, color: store.textColor))
+        if store.saves.isEmpty {
+            worlds.addArrangedSubview(label("没有存档，或还没读取。", size: 10.5, color: store.dimColor))
+        } else {
+            for w in store.saves {
+                let row = NSStackView()
+                row.orientation = .horizontal
+                row.spacing = 8
+                let info = NSStackView()
+                info.orientation = .vertical
+                info.spacing = 1
+                info.addArrangedSubview(label(w.name, size: 11, color: store.textColor))
+                info.addArrangedSubview(label(String(format: "%.1f 小时 · %llu MB", w.playHours, w.sizeBytes / 1024 / 1024), size: 9, color: store.dimColor))
+                row.addArrangedSubview(info)
+                let sp = NSView(); sp.setContentHuggingPriority(.defaultLow, for: .horizontal); row.addArrangedSubview(sp)
+                let b = NSButton(title: "备份", target: self, action: #selector(backupWorldAction(_:)))
+                b.bezelStyle = .rounded
+                b.isEnabled = !store.busy
+                b.toolTip = w.id
+                row.addArrangedSubview(b)
+                addFull(row, to: worlds)
+            }
+        }
+        addFull(card(worlds), to: stack)
+
+        let backups = NSStackView()
+        backups.orientation = .vertical
+        backups.alignment = .leading
+        backups.spacing = 4
+        backups.addArrangedSubview(label("备份", size: 12, weight: .semibold, color: store.textColor))
+        if store.backups.isEmpty {
+            backups.addArrangedSubview(label("还没有备份。", size: 10.5, color: store.dimColor))
+        } else {
+            for b in store.backups {
+                let row = NSStackView()
+                row.orientation = .horizontal
+                row.spacing = 8
+                let info = NSStackView()
+                info.orientation = .vertical
+                info.spacing = 1
+                info.addArrangedSubview(label(b.label.isEmpty ? b.world : b.label, size: 11, color: store.textColor))
+                info.addArrangedSubview(label(Date(timeIntervalSince1970: TimeInterval(b.created)).formatted(date: .abbreviated, time: .shortened), size: 9, color: store.dimColor))
+                row.addArrangedSubview(info)
+                let sp = NSView(); sp.setContentHuggingPriority(.defaultLow, for: .horizontal); row.addArrangedSubview(sp)
+                let rb = NSButton(title: "还原", target: self, action: #selector(restoreBackupAction(_:)))
+                rb.bezelStyle = .rounded
+                rb.isEnabled = !store.busy
+                rb.toolTip = b.id
+                row.addArrangedSubview(rb)
+                let db = NSButton(title: "删除", target: self, action: #selector(deleteBackupAction(_:)))
+                db.bezelStyle = .rounded
+                db.toolTip = b.id
+                row.addArrangedSubview(db)
+                addFull(row, to: backups)
+            }
+        }
+        addFull(card(backups), to: stack)
+        if store.savesVersion != store.selectedVersion { store.loadSaves() }
+        return stack
+    }
+
+    @objc private func refreshSaves() { store.loadSaves() }
+    @objc private func backupWorldAction(_ sender: NSButton) {
+        guard let id = sender.toolTip, let w = store.saves.first(where: { $0.id == id }) else { return }
+        store.backupWorld(w)
+    }
+    @objc private func restoreBackupAction(_ sender: NSButton) {
+        guard let id = sender.toolTip, let b = store.backups.first(where: { $0.id == id }) else { return }
+        store.restoreBackup(b)
+    }
+    @objc private func deleteBackupAction(_ sender: NSButton) {
+        guard let id = sender.toolTip, let b = store.backups.first(where: { $0.id == id }) else { return }
+        store.deleteBackup(b)
     }
 
     private func accountsPage() -> NSView {

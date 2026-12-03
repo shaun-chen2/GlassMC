@@ -55,11 +55,16 @@ typedef struct {
     char *mr_game;
     char *mr_loader;
     char *mr_query;
+    JsonArray *saves;
+    JsonArray *backups;
+    char *saves_version;
+    gboolean saves_loading;
 } App;
 
 static void rebuild(App *a);
 static void build_install(App *a);
 static void build_mods(App *a);
+static void build_saves(App *a);
 static char *theme_json_string(App *a);
 static GtkWidget *card(GtkWidget *child);
 static GtkWidget *label(const char *text, int size, gboolean bold);
@@ -923,6 +928,141 @@ static void build_mods(App *a) {
     gtk_box_append(GTK_BOX(a->page_host), box);
 }
 
+static void load_saves_data(App *a) {
+    if (a->saves_loading) return;
+    a->saves_loading = TRUE;
+    const char *vid = a->selected ? a->selected : "";
+    char *params = g_strdup_printf("{\"versionId\":\"%s\"}", vid);
+    JsonNode *n1 = rpc_call_node(a, "saves_list", params);
+    JsonNode *n2 = rpc_call_node(a, "saves_list_backups", params);
+    g_free(params);
+    if (n1) {
+        if (JSON_NODE_HOLDS_ARRAY(n1)) { if (a->saves) json_array_unref(a->saves); a->saves = json_array_ref(json_node_get_array(n1)); }
+        json_node_unref(n1);
+    }
+    if (n2) {
+        if (JSON_NODE_HOLDS_ARRAY(n2)) { if (a->backups) json_array_unref(a->backups); a->backups = json_array_ref(json_node_get_array(n2)); }
+        json_node_unref(n2);
+    }
+    g_free(a->saves_version); a->saves_version = g_strdup(vid);
+    a->saves_loading = FALSE;
+}
+
+static gboolean load_saves_idle(gpointer data) {
+    App *a = data;
+    load_saves_data(a);
+    rebuild(a);
+    return G_SOURCE_REMOVE;
+}
+
+static void on_refresh_saves(GtkButton *b, gpointer data) {
+    (void)b;
+    App *a = data;
+    load_saves_data(a);
+    rebuild(a);
+}
+
+static void on_backup_world(GtkButton *b, gpointer data) {
+    App *a = data;
+    const char *id = g_object_get_data(G_OBJECT(b), "sid");
+    const char *name = g_object_get_data(G_OBJECT(b), "sname");
+    if (!id) return;
+    char *params = g_strdup_printf("{\"versionId\":\"%s\",\"saveId\":\"%s\",\"label\":\"%s\"}",
+        a->selected ? a->selected : "", id, name ? name : "");
+    JsonObject *r = rpc_call(a, "saves_backup", params);
+    g_free(params);
+    if (r) json_object_unref(r);
+    load_saves_data(a);
+    rebuild(a);
+}
+
+static void on_restore_backup(GtkButton *b, gpointer data) {
+    App *a = data;
+    const char *id = g_object_get_data(G_OBJECT(b), "bid");
+    if (!id) return;
+    char *params = g_strdup_printf("{\"versionId\":\"%s\",\"backupId\":\"%s\"}", a->selected ? a->selected : "", id);
+    JsonObject *r = rpc_call(a, "saves_restore", params);
+    g_free(params);
+    if (r) json_object_unref(r);
+    load_saves_data(a);
+    rebuild(a);
+}
+
+static void on_delete_backup(GtkButton *b, gpointer data) {
+    App *a = data;
+    const char *id = g_object_get_data(G_OBJECT(b), "bid");
+    if (!id) return;
+    char *params = g_strdup_printf("{\"backupId\":\"%s\"}", id);
+    JsonObject *r = rpc_call(a, "saves_delete_backup", params);
+    g_free(params);
+    if (r) json_object_unref(r);
+    load_saves_data(a);
+    rebuild(a);
+}
+
+static void build_saves(App *a) {
+    GtkWidget *box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 8);
+    GtkWidget *head = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
+    gtk_box_append(GTK_BOX(head), label("存档", 18, TRUE));
+    gtk_box_append(GTK_BOX(head), label(a->selected ? a->selected : "先选择版本", 10, FALSE));
+    GtkWidget *refresh = gtk_button_new_with_label("刷新");
+    g_signal_connect(refresh, "clicked", G_CALLBACK(on_refresh_saves), a);
+    gtk_box_append(GTK_BOX(head), refresh);
+    gtk_box_append(GTK_BOX(box), card(head));
+
+    if (!a->saves || g_strcmp0(a->saves_version, a->selected ? a->selected : "") != 0)
+        g_idle_add(load_saves_idle, a);
+
+    GtkWidget *worlds = gtk_box_new(GTK_ORIENTATION_VERTICAL, 3);
+    gtk_box_append(GTK_BOX(worlds), label("世界", 12, TRUE));
+    if (!a->saves || json_array_get_length(a->saves) == 0) {
+        gtk_box_append(GTK_BOX(worlds), label("没有存档，或还没读取。", 10, FALSE));
+    } else {
+        for (guint i = 0; i < json_array_get_length(a->saves); i++) {
+            JsonObject *w = json_array_get_object_element(a->saves, i);
+            GtkWidget *row = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 6);
+            gtk_box_append(GTK_BOX(row), label(jstr(w, "name"), 11, FALSE));
+            GtkWidget *sp = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
+            gtk_widget_set_hexpand(sp, TRUE);
+            gtk_box_append(GTK_BOX(row), sp);
+            GtkWidget *b = gtk_button_new_with_label("备份");
+            g_object_set_data_full(G_OBJECT(b), "sid", g_strdup(jstr(w, "id")), g_free);
+            g_object_set_data_full(G_OBJECT(b), "sname", g_strdup(jstr(w, "name")), g_free);
+            g_signal_connect(b, "clicked", G_CALLBACK(on_backup_world), a);
+            gtk_box_append(GTK_BOX(row), b);
+            gtk_box_append(GTK_BOX(worlds), row);
+        }
+    }
+    gtk_box_append(GTK_BOX(box), card(worlds));
+
+    GtkWidget *backups = gtk_box_new(GTK_ORIENTATION_VERTICAL, 3);
+    gtk_box_append(GTK_BOX(backups), label("备份", 12, TRUE));
+    if (!a->backups || json_array_get_length(a->backups) == 0) {
+        gtk_box_append(GTK_BOX(backups), label("还没有备份。", 10, FALSE));
+    } else {
+        for (guint i = 0; i < json_array_get_length(a->backups); i++) {
+            JsonObject *bk = json_array_get_object_element(a->backups, i);
+            GtkWidget *row = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 6);
+            const char *lb = jstr(bk, "label");
+            gtk_box_append(GTK_BOX(row), label(*lb ? lb : jstr(bk, "world"), 11, FALSE));
+            GtkWidget *sp = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
+            gtk_widget_set_hexpand(sp, TRUE);
+            gtk_box_append(GTK_BOX(row), sp);
+            GtkWidget *rb = gtk_button_new_with_label("还原");
+            g_object_set_data_full(G_OBJECT(rb), "bid", g_strdup(jstr(bk, "id")), g_free);
+            g_signal_connect(rb, "clicked", G_CALLBACK(on_restore_backup), a);
+            gtk_box_append(GTK_BOX(row), rb);
+            GtkWidget *db = gtk_button_new_with_label("删除");
+            g_object_set_data_full(G_OBJECT(db), "bid", g_strdup(jstr(bk, "id")), g_free);
+            g_signal_connect(db, "clicked", G_CALLBACK(on_delete_backup), a);
+            gtk_box_append(GTK_BOX(row), db);
+            gtk_box_append(GTK_BOX(backups), row);
+        }
+    }
+    gtk_box_append(GTK_BOX(box), card(backups));
+    gtk_box_append(GTK_BOX(a->page_host), box);
+}
+
 static void build_versions(App *a) {
     JsonArray *arr = a->boot ? json_object_get_array_member(a->boot, "installed") : NULL;
     if (!arr || json_array_get_length(arr) == 0) {
@@ -1176,6 +1316,7 @@ static void rebuild(App *a) {
     if (g_strcmp0(page, "versions") == 0) build_versions(a);
     else if (g_strcmp0(page, "install") == 0) build_install(a);
     else if (g_strcmp0(page, "mods") == 0) build_mods(a);
+    else if (g_strcmp0(page, "saves") == 0) build_saves(a);
     else if (g_strcmp0(page, "accounts") == 0) build_accounts(a);
     else if (g_strcmp0(page, "settings") == 0) build_settings(a);
     else if (g_strcmp0(page, "theme") == 0) build_theme(a);
@@ -1290,8 +1431,8 @@ static void build_sidebar(App *a, GtkWidget *root) {
     gtk_widget_set_margin_top(brand, 14);
     gtk_widget_set_margin_start(brand, 12);
     gtk_box_append(GTK_BOX(side), brand);
-    const char *items[][2] = {{"首页", "home"}, {"版本", "versions"}, {"安装", "install"}, {"模组", "mods"}, {"账号", "accounts"}, {"设置", "settings"}, {"外观", "theme"}};
-    for (int i = 0; i < 7; i++) {
+    const char *items[][2] = {{"首页", "home"}, {"版本", "versions"}, {"安装", "install"}, {"模组", "mods"}, {"存档", "saves"}, {"账号", "accounts"}, {"设置", "settings"}, {"外观", "theme"}};
+    for (int i = 0; i < 8; i++) {
         GtkWidget *b = gtk_button_new_with_label(items[i][0]);
         gtk_widget_set_halign(b, GTK_ALIGN_FILL);
         gtk_widget_add_css_class(b, "nav");

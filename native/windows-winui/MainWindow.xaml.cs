@@ -42,6 +42,10 @@ public sealed partial class MainWindow : Window
     private string _mrQuery = "";
     private string _mrGame = "";
     private string _mrLoader = "fabric";
+    private List<WorldInfo> _saves = new();
+    private List<BackupInfo> _backups = new();
+    private string _savesVersion = "";
+    private bool _savesLoading;
 
     private SolidColorBrush CardBrush => new(WithAlpha(ParseColor(_activeTheme.Colors?.Card ?? "#FFFFFF"), _activeTheme.Alpha?.Card ?? 0.062));
     private SolidColorBrush BorderBrush => new(WithAlpha(ParseColor(_activeTheme.Colors?.Border ?? "#88B4DC"), _activeTheme.Alpha?.Border ?? 0.17));
@@ -124,6 +128,7 @@ public sealed partial class MainWindow : Window
             case "versions": RenderVersions(); break;
             case "install": RenderInstall(); break;
             case "mods": RenderMods(); break;
+            case "saves": RenderSaves(); break;
             case "accounts": RenderAccounts(); break;
             case "settings": RenderSettings(); break;
             case "theme": RenderTheme(); break;
@@ -637,6 +642,94 @@ public sealed partial class MainWindow : Window
             await _rpc.CallAsync("mods_delete", new Dictionary<string, object> { ["path"] = path });
             await LoadModsAsync();
         }
+        catch { }
+    }
+
+    private void RenderSaves()
+    {
+        var head = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
+        head.Children.Add(Text("存档", 18, true));
+        head.Children.Add(Text(_selectedVersion, 10, false, DimBrush));
+        var refresh = new Button { Content = "刷新" };
+        refresh.Click += async (_, _) => await LoadSavesAsync();
+        head.Children.Add(refresh);
+        PageHost.Children.Add(Card(head));
+
+        var worlds = new StackPanel { Spacing = 4 };
+        worlds.Children.Add(Text("世界", 12, true));
+        if (_saves.Count == 0) worlds.Children.Add(Text("没有存档，或还没读取。", 10.5, false, DimBrush));
+        foreach (var w in _saves)
+        {
+            var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
+            var info = new StackPanel { Spacing = 1 };
+            info.Children.Add(Text(w.Name, 11, true));
+            info.Children.Add(Text($"{w.PlayHours:F1} 小时 · {w.SizeBytes / 1024 / 1024} MB", 9, false, DimBrush));
+            row.Children.Add(info);
+            var b = new Button { Content = "备份", Tag = w.Id, IsEnabled = !_busy };
+            b.Click += async (_, _) => await BackupWorldAsync(w);
+            row.Children.Add(b);
+            worlds.Children.Add(row);
+        }
+        PageHost.Children.Add(Card(worlds));
+
+        var backups = new StackPanel { Spacing = 4 };
+        backups.Children.Add(Text("备份", 12, true));
+        if (_backups.Count == 0) backups.Children.Add(Text("还没有备份。", 10.5, false, DimBrush));
+        foreach (var b in _backups)
+        {
+            var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
+            var info = new StackPanel { Spacing = 1 };
+            info.Children.Add(Text(string.IsNullOrEmpty(b.Label) ? b.World : b.Label, 11, true));
+            info.Children.Add(Text(DateTimeOffset.FromUnixTimeSeconds(b.Created).LocalDateTime.ToString("g"), 9, false, DimBrush));
+            row.Children.Add(info);
+            var rb = new Button { Content = "还原", Tag = b.Id, IsEnabled = !_busy };
+            rb.Click += async (_, _) => await RestoreBackupAsync(b);
+            row.Children.Add(rb);
+            var db = new Button { Content = "删除", Tag = b.Id };
+            db.Click += async (_, _) => await DeleteBackupAsync(b.Id);
+            row.Children.Add(db);
+            backups.Children.Add(row);
+        }
+        PageHost.Children.Add(Card(backups));
+        if (_savesVersion != _selectedVersion) _ = LoadSavesAsync();
+    }
+
+    private async Task LoadSavesAsync()
+    {
+        if (_savesLoading) return;
+        _savesLoading = true;
+        try
+        {
+            _saves = await _rpc.CallAsync<List<WorldInfo>>("saves_list", new Dictionary<string, object> { ["versionId"] = _selectedVersion });
+            _backups = await _rpc.CallAsync<List<BackupInfo>>("saves_list_backups", new Dictionary<string, object> { ["versionId"] = _selectedVersion });
+            _savesVersion = _selectedVersion;
+        }
+        catch { }
+        _savesLoading = false;
+        RenderPage();
+    }
+
+    private async Task BackupWorldAsync(WorldInfo w)
+    {
+        _busy = true;
+        try { await _rpc.CallAsync("saves_backup", new Dictionary<string, object> { ["versionId"] = _selectedVersion, ["saveId"] = w.Id, ["label"] = w.Name }, 300000); }
+        catch (Exception ex) { _installLabel = "备份失败：" + ex.Message; }
+        _busy = false;
+        await LoadSavesAsync();
+    }
+
+    private async Task RestoreBackupAsync(BackupInfo b)
+    {
+        _busy = true;
+        try { await _rpc.CallAsync("saves_restore", new Dictionary<string, object> { ["versionId"] = _selectedVersion, ["backupId"] = b.Id }, 300000); }
+        catch (Exception ex) { _installLabel = "还原失败：" + ex.Message; }
+        _busy = false;
+        await LoadSavesAsync();
+    }
+
+    private async Task DeleteBackupAsync(string id)
+    {
+        try { await _rpc.CallAsync("saves_delete_backup", new Dictionary<string, object> { ["backupId"] = id }); await LoadSavesAsync(); }
         catch { }
     }
 
