@@ -42,6 +42,12 @@ typedef struct {
     GtkWidget *install_bar;
     GtkWidget *install_label;
     guint install_poll;
+    char *loader_kind;
+    char *loader_game;
+    JsonArray *loader_versions;
+    char *loader_version;
+    char *remote_query;
+    guint remote_limit;
 } App;
 
 static void rebuild(App *a);
@@ -409,7 +415,131 @@ static void on_cancel_install(GtkButton *b, gpointer data) {
     if (r) json_object_unref(r);
 }
 
+static void on_loader_game(GtkDropDown *dd, GParamSpec *pspec, gpointer data) {
+    (void)pspec;
+    App *a = data;
+    GtkStringObject *obj = GTK_STRING_OBJECT(gtk_drop_down_get_selected_item(dd));
+    if (obj) { g_free(a->loader_game); a->loader_game = g_strdup(gtk_string_object_get_string(obj)); }
+}
+
+static void on_loader_kind(GtkDropDown *dd, GParamSpec *pspec, gpointer data) {
+    (void)pspec;
+    App *a = data;
+    static const char *kinds[] = {"fabric", "quilt", "neoforge", "forge"};
+    guint i = gtk_drop_down_get_selected(dd);
+    if (i < 4) { g_free(a->loader_kind); a->loader_kind = g_strdup(kinds[i]); }
+}
+
+static void on_loader_version(GtkDropDown *dd, GParamSpec *pspec, gpointer data) {
+    (void)pspec;
+    App *a = data;
+    GtkStringObject *obj = GTK_STRING_OBJECT(gtk_drop_down_get_selected_item(dd));
+    if (obj) { g_free(a->loader_version); a->loader_version = g_strdup(gtk_string_object_get_string(obj)); }
+}
+
+static void on_query_loaders(GtkButton *b, gpointer data) {
+    (void)b;
+    App *a = data;
+    if (!a->loader_game || !*a->loader_game) return;
+    const char *kind = a->loader_kind ? a->loader_kind : "fabric";
+    char *params = g_strdup_printf("{\"kind\":\"%s\",\"game\":\"%s\"}", kind, a->loader_game);
+    JsonNode *node = rpc_call_node(a, "loader_versions", params);
+    g_free(params);
+    if (node) {
+        if (JSON_NODE_HOLDS_ARRAY(node)) {
+            if (a->loader_versions) json_array_unref(a->loader_versions);
+            a->loader_versions = json_array_ref(json_node_get_array(node));
+        }
+        json_node_unref(node);
+        if (a->loader_versions && json_array_get_length(a->loader_versions) > 0) {
+            g_free(a->loader_version);
+            a->loader_version = g_strdup(json_array_get_string_element(a->loader_versions, 0));
+        }
+        rebuild(a);
+    }
+}
+
+static void on_install_loader(GtkButton *b, gpointer data) {
+    (void)b;
+    App *a = data;
+    if (!a->loader_game || !a->loader_version || a->install_task) return;
+    char *params = g_strdup_printf("{\"kind\":\"%s\",\"game\":\"%s\",\"loaderVersion\":\"%s\"}",
+        a->loader_kind ? a->loader_kind : "fabric", a->loader_game, a->loader_version);
+    JsonObject *r = rpc_call(a, "loader_install_start", params);
+    g_free(params);
+    if (r) {
+        const char *tid = jstr(r, "taskId");
+        if (*tid) {
+            g_free(a->install_task); a->install_task = g_strdup(tid);
+            if (a->install_poll) g_source_remove(a->install_poll);
+            a->install_poll = g_timeout_add(500, poll_install, a);
+        }
+        json_object_unref(r);
+        rebuild(a);
+    }
+}
+
+static void on_remove_java(GtkButton *b, gpointer data) {
+    App *a = data;
+    int feature = GPOINTER_TO_INT(g_object_get_data(G_OBJECT(b), "feature"));
+    char *params = g_strdup_printf("{\"feature\":%d}", feature);
+    JsonObject *r = rpc_call(a, "java_remove", params);
+    g_free(params);
+    if (r) json_object_unref(r);
+    rebuild(a);
+}
+
+static void on_install_java(GtkButton *b, gpointer data) {
+    App *a = data;
+    int feature = GPOINTER_TO_INT(g_object_get_data(G_OBJECT(b), "feature"));
+    char *params = g_strdup_printf("{\"feature\":%d}", feature);
+    JsonObject *r = rpc_call(a, "java_install_start", params);
+    g_free(params);
+    if (r) {
+        const char *tid = jstr(r, "taskId");
+        if (*tid) {
+            g_free(a->install_task); a->install_task = g_strdup(tid);
+            if (a->install_poll) g_source_remove(a->install_poll);
+            a->install_poll = g_timeout_add(500, poll_install, a);
+        }
+        json_object_unref(r);
+        rebuild(a);
+    }
+}
+
+static void on_version_delete(GtkButton *b, gpointer data) {
+    App *a = data;
+    const char *id = g_object_get_data(G_OBJECT(b), "vid");
+    if (!id) return;
+    char *params = g_strdup_printf("{\"versionId\":\"%s\"}", id);
+    JsonObject *r = rpc_call(a, "version_delete", params);
+    g_free(params);
+    if (r) json_object_unref(r);
+    rebuild(a);
+}
+
+static void on_remote_search(GtkSearchEntry *e, gpointer data) {
+    App *a = data;
+    g_free(a->remote_query);
+    a->remote_query = g_strdup(gtk_editable_get_text(GTK_EDITABLE(e)));
+    rebuild(a);
+}
+
+static void on_remote_more(GtkButton *b, gpointer data) {
+    (void)b;
+    App *a = data;
+    a->remote_limit += 80;
+    rebuild(a);
+}
+
 static void build_install(App *a) {
+    if (!a->loader_kind) a->loader_kind = g_strdup("fabric");
+    if (!a->loader_game && a->boot && json_object_has_member(a->boot, "installed")) {
+        JsonArray *ia = json_object_get_array_member(a->boot, "installed");
+        if (ia && json_array_get_length(ia) > 0)
+            a->loader_game = g_strdup(jstr(json_array_get_object_element(ia, 0), "id"));
+    }
+    if (a->remote_limit == 0) a->remote_limit = 80;
     a->install_bar = NULL;
     a->install_label = NULL;
     gboolean need_remote = a->remote_versions == NULL;
@@ -445,17 +575,100 @@ static void build_install(App *a) {
         gtk_box_append(GTK_BOX(box), card(pb));
     }
 
+    GtkWidget *loader = gtk_box_new(GTK_ORIENTATION_VERTICAL, 5);
+    gtk_box_append(GTK_BOX(loader), label("安装加载器", 12, TRUE));
+    GtkWidget *lrow = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 6);
+    GtkStringList *games = gtk_string_list_new(NULL);
+    JsonArray *inst = a->boot && json_object_has_member(a->boot, "installed") ? json_object_get_array_member(a->boot, "installed") : NULL;
+    if (inst) for (guint i = 0; i < json_array_get_length(inst); i++)
+        gtk_string_list_append(games, jstr(json_array_get_object_element(inst, i), "id"));
+    GtkWidget *game_dd = gtk_drop_down_new(G_LIST_MODEL(games), NULL);
+    if (a->loader_game) {
+        for (guint i = 0; i < g_list_model_get_n_items(G_LIST_MODEL(games)); i++) {
+            GtkStringObject *o = GTK_STRING_OBJECT(g_list_model_get_item(G_LIST_MODEL(games), i));
+            if (g_strcmp0(gtk_string_object_get_string(o), a->loader_game) == 0) gtk_drop_down_set_selected(GTK_DROP_DOWN(game_dd), i);
+            g_object_unref(o);
+        }
+    }
+    g_signal_connect(game_dd, "notify::selected", G_CALLBACK(on_loader_game), a);
+    gtk_box_append(GTK_BOX(lrow), game_dd);
+    const char *kinds[] = {"Fabric", "Quilt", "NeoForge", "Forge"};
+    GtkStringList *kl = gtk_string_list_new((const char * const *)kinds);
+    GtkWidget *kind_dd = gtk_drop_down_new(G_LIST_MODEL(kl), NULL);
+    for (guint i = 0; i < 4; i++) if (g_strcmp0(kinds[i], a->loader_kind) == 0) gtk_drop_down_set_selected(GTK_DROP_DOWN(kind_dd), i);
+    g_signal_connect(kind_dd, "notify::selected", G_CALLBACK(on_loader_kind), a);
+    gtk_box_append(GTK_BOX(lrow), kind_dd);
+    GtkWidget *qbtn = gtk_button_new_with_label("查询版本");
+    g_signal_connect(qbtn, "clicked", G_CALLBACK(on_query_loaders), a);
+    gtk_box_append(GTK_BOX(lrow), qbtn);
+    gtk_box_append(GTK_BOX(loader), lrow);
+    if (a->loader_versions && json_array_get_length(a->loader_versions) > 0) {
+        GtkWidget *vrow = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 6);
+        GtkStringList *vlist = gtk_string_list_new(NULL);
+        for (guint i = 0; i < json_array_get_length(a->loader_versions); i++)
+            gtk_string_list_append(vlist, json_array_get_string_element(a->loader_versions, i));
+        GtkWidget *ver_dd = gtk_drop_down_new(G_LIST_MODEL(vlist), NULL);
+        g_signal_connect(ver_dd, "notify::selected", G_CALLBACK(on_loader_version), a);
+        gtk_box_append(GTK_BOX(vrow), ver_dd);
+        GtkWidget *ib = gtk_button_new_with_label("安装加载器");
+        g_signal_connect(ib, "clicked", G_CALLBACK(on_install_loader), a);
+        gtk_widget_set_sensitive(ib, a->install_task == NULL);
+        gtk_box_append(GTK_BOX(vrow), ib);
+        gtk_box_append(GTK_BOX(loader), vrow);
+    }
+    gtk_box_append(GTK_BOX(box), card(loader));
+
+    GtkWidget *java = gtk_box_new(GTK_ORIENTATION_VERTICAL, 4);
+    gtk_box_append(GTK_BOX(java), label("Java 运行环境", 12, TRUE));
+    JsonArray *javas = a->boot && json_object_has_member(a->boot, "java") ? json_object_get_array_member(a->boot, "java") : NULL;
+    if (javas && json_array_get_length(javas) > 0) {
+        for (guint i = 0; i < json_array_get_length(javas); i++) {
+            JsonObject *j = json_array_get_object_element(javas, i);
+            GtkWidget *jr = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 6);
+            char *txt = g_strdup_printf("Java %d · %s", jint(j, "version"), jstr(j, "vendor"));
+            gtk_box_append(GTK_BOX(jr), label(txt, 10, FALSE));
+            g_free(txt);
+            GtkWidget *rm = gtk_button_new_with_label("移除");
+            g_object_set_data(G_OBJECT(rm), "feature", GINT_TO_POINTER(jint(j, "version")));
+            g_signal_connect(rm, "clicked", G_CALLBACK(on_remove_java), a);
+            gtk_box_append(GTK_BOX(jr), rm);
+            gtk_box_append(GTK_BOX(java), jr);
+        }
+    } else gtk_box_append(GTK_BOX(java), label("还没有检测到 Java。", 10, FALSE));
+    GtkWidget *jrow = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 6);
+    const int features[] = {8, 17, 21};
+    for (int i = 0; i < 3; i++) {
+        char *t = g_strdup_printf("安装 Java %d", features[i]);
+        GtkWidget *jb = gtk_button_new_with_label(t);
+        g_free(t);
+        g_object_set_data(G_OBJECT(jb), "feature", GINT_TO_POINTER(features[i]));
+        g_signal_connect(jb, "clicked", G_CALLBACK(on_install_java), a);
+        gtk_box_append(GTK_BOX(jrow), jb);
+    }
+    gtk_box_append(GTK_BOX(java), jrow);
+    gtk_box_append(GTK_BOX(box), card(java));
+
     GtkWidget *list = gtk_box_new(GTK_ORIENTATION_VERTICAL, 3);
-    gtk_box_append(GTK_BOX(list), label("正式版", 12, TRUE));
+    GtkWidget *lh = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
+    gtk_box_append(GTK_BOX(lh), label("正式版", 12, TRUE));
+    GtkWidget *se = gtk_search_entry_new();
+    gtk_widget_set_size_request(se, 150, -1);
+    gtk_editable_set_text(GTK_EDITABLE(se), a->remote_query ? a->remote_query : "");
+    g_signal_connect(se, "activate", G_CALLBACK(on_remote_search), a);
+    gtk_box_append(GTK_BOX(lh), se);
+    gtk_box_append(GTK_BOX(list), lh);
     if (!a->remote_versions || n == 0) {
         gtk_box_append(GTK_BOX(list), label("还没有读取清单。", 10, FALSE));
     } else {
         JsonObject *boot = a->boot;
         JsonArray *installed = boot && json_object_has_member(boot, "installed") ? json_object_get_array_member(boot, "installed") : NULL;
-        guint limit = n < 80 ? n : 80;
-        for (guint i = 0; i < limit; i++) {
+        guint limit = n < a->remote_limit ? n : a->remote_limit;
+        guint shown = 0;
+        for (guint i = 0; i < n && shown < limit; i++) {
             JsonObject *v = json_array_get_object_element(a->remote_versions, i);
             const char *id = jstr(v, "id");
+            if (a->remote_query && *a->remote_query && !g_strrstr(id, a->remote_query)) continue;
+            shown++;
             GtkWidget *row = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
             gtk_box_append(GTK_BOX(row), label(id, 11, FALSE));
             GtkWidget *sp = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
@@ -470,6 +683,14 @@ static void build_install(App *a) {
             }
             if (has) {
                 gtk_box_append(GTK_BOX(row), label("已安装", 9, FALSE));
+                GtkWidget *rb = gtk_button_new_with_label("重装");
+                g_object_set_data_full(G_OBJECT(rb), "vid", g_strdup(id), g_free);
+                g_signal_connect(rb, "clicked", G_CALLBACK(on_install), a);
+                gtk_box_append(GTK_BOX(row), rb);
+                GtkWidget *db = gtk_button_new_with_label("删除");
+                g_object_set_data_full(G_OBJECT(db), "vid", g_strdup(id), g_free);
+                g_signal_connect(db, "clicked", G_CALLBACK(on_version_delete), a);
+                gtk_box_append(GTK_BOX(row), db);
             } else {
                 GtkWidget *ib = gtk_button_new_with_label("安装");
                 g_object_set_data_full(G_OBJECT(ib), "vid", g_strdup(id), g_free);
@@ -478,6 +699,11 @@ static void build_install(App *a) {
                 gtk_box_append(GTK_BOX(row), ib);
             }
             gtk_box_append(GTK_BOX(list), row);
+        }
+        if (shown >= a->remote_limit) {
+            GtkWidget *more = gtk_button_new_with_label("显示更多");
+            g_signal_connect(more, "clicked", G_CALLBACK(on_remote_more), a);
+            gtk_box_append(GTK_BOX(list), more);
         }
     }
     gtk_box_append(GTK_BOX(box), card(list));
