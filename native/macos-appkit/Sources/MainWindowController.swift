@@ -166,7 +166,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
             navStack.topAnchor.constraint(equalTo: brand.bottomAnchor, constant: 22),
         ])
 
-        let items: [(String, String)] = [("首页", "house"), ("版本", "cube.box"), ("安装", "arrow.down.circle"), ("模组", "puzzlepiece.extension"), ("存档", "archivebox"), ("账号", "person.crop.circle"), ("设置", "gearshape"), ("外观", "paintpalette")]
+        let items: [(String, String)] = [("首页", "house"), ("版本", "cube.box"), ("安装", "arrow.down.circle"), ("模组", "puzzlepiece.extension"), ("存档", "archivebox"), ("整合包", "shippingbox"), ("账号", "person.crop.circle"), ("设置", "gearshape"), ("外观", "paintpalette")]
         for (i, item) in items.enumerated() {
             let b = NSButton(title: item.0, target: self, action: #selector(navClicked(_:)))
             b.tag = i
@@ -253,7 +253,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
         guard let window = window else { return }
         window.backgroundColor = store.shellColor
         window.contentView?.layer?.backgroundColor = store.shellColor.cgColor
-        titleLabel.stringValue = ["首页", "版本", "安装", "模组", "存档", "账号", "设置", "外观"][store.page]
+        titleLabel.stringValue = ["首页", "版本", "安装", "模组", "存档", "整合包", "账号", "设置", "外观"][store.page]
         titleLabel.textColor = store.textColor
         statusLabel.stringValue = store.status
         statusLabel.textColor = store.dimColor
@@ -314,8 +314,9 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
         case 2: return installPage()
         case 3: return modsPage()
         case 4: return savesPage()
-        case 5: return accountsPage()
-        case 6: return settingsPage()
+        case 5: return packsPage()
+        case 6: return accountsPage()
+        case 7: return settingsPage()
         default: return themePage()
         }
     }
@@ -889,6 +890,64 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
         guard let id = sender.toolTip, let b = store.backups.first(where: { $0.id == id }) else { return }
         store.deleteBackup(b)
     }
+
+    private func packsPage() -> NSView {
+        let stack = NSStackView()
+        stack.orientation = .vertical
+        stack.alignment = .leading
+        stack.spacing = 12
+        let head = NSStackView()
+        head.orientation = .vertical
+        head.spacing = 2
+        head.addArrangedSubview(label("整合包", size: 18, weight: .semibold, color: store.textColor))
+        let row = NSStackView()
+        row.orientation = .horizontal
+        row.spacing = 6
+        let path = NSTextField(string: store.packPath)
+        path.placeholderString = "粘贴 .mrpack 路径"
+        path.translatesAutoresizingMaskIntoConstraints = false
+        path.widthAnchor.constraint(equalToConstant: 360).isActive = true
+        row.addArrangedSubview(path)
+        let inspect = NSButton(title: "检查", target: self, action: #selector(inspectPackAction(_:)))
+        inspect.bezelStyle = .rounded
+        row.addArrangedSubview(inspect)
+        let imp = NSButton(title: "导入", target: self, action: #selector(importPackAction))
+        imp.bezelStyle = .rounded
+        imp.isEnabled = store.installTask == nil
+        row.addArrangedSubview(imp)
+        head.addArrangedSubview(row)
+        if let p = store.packInfo {
+            head.addArrangedSubview(label("\(p.name) · MC \(p.dependencies["minecraft"] ?? "?")", size: 10, color: store.dimColor))
+        }
+        let exp = NSButton(title: "导出当前版本", target: self, action: #selector(exportPackAction))
+        exp.bezelStyle = .rounded
+        exp.isEnabled = !store.selectedVersion.isEmpty
+        head.addArrangedSubview(exp)
+        addFull(card(head), to: stack)
+
+        let list = NSStackView()
+        list.orientation = .vertical
+        list.alignment = .leading
+        list.spacing = 4
+        list.addArrangedSubview(label("已导入", size: 12, weight: .semibold, color: store.textColor))
+        if store.packs.isEmpty {
+            list.addArrangedSubview(label("还没有导入整合包。", size: 10.5, color: store.dimColor))
+        } else {
+            for p in store.packs {
+                list.addArrangedSubview(label("\(p.name) · \(p.gameVersion) · \(p.loader) \(p.loaderVersion) · \(p.modCount) 个文件", size: 10, color: store.textColor))
+            }
+        }
+        addFull(card(list), to: stack)
+        if !store.packsLoaded { store.loadPacks() }
+        return stack
+    }
+
+    @objc private func inspectPackAction(_ sender: NSTextField) {
+        store.packPath = sender.stringValue
+        store.inspectPack()
+    }
+    @objc private func importPackAction() { store.importPack() }
+    @objc private func exportPackAction() { store.exportPack() }
 
     private func accountsPage() -> NSView {
         let stack = NSStackView()

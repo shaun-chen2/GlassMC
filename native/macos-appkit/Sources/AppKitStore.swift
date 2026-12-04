@@ -42,6 +42,11 @@ final class AppKitStore {
     var backups: [BackupInfo] = []
     var savesVersion = ""
     var savesLoading = false
+    var packPath = ""
+    var packInfo: PackIndex?
+    var packs: [PackRecord] = []
+    var packsLoaded = false
+    var packsLoading = false
 
     var filteredRemote: [RemoteVersion] {
         let q = remoteQuery.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
@@ -299,6 +304,58 @@ final class AppKitStore {
         }
     }
 
+    func inspectPack() {
+        guard !packPath.isEmpty else { return }
+        rpc.call("modpack_inspect", ["path": packPath], timeout: 60) { [weak self] result in
+            DispatchQueue.main.async {
+                guard let self = self else { return }
+                if case .success(let any) = result, let info = try? decodeJSON(any, PackIndex.self) {
+                    self.packInfo = info
+                    self.changed()
+                }
+            }
+        }
+    }
+
+    func importPack() {
+        guard installTask == nil, !packPath.isEmpty else { return }
+        installProgress = 0
+        installLabel = "准备导入整合包"
+        rpc.call("modpack_import_start", ["path": packPath], timeout: 30) { [weak self] result in
+            DispatchQueue.main.async {
+                guard let self = self else { return }
+                if case .success(let any) = result, let d = any as? [String: Any], let tid = d["taskId"] as? String {
+                    self.installTask = tid
+                }
+                self.changed()
+            }
+        }
+    }
+
+    func loadPacks() {
+        guard !packsLoading else { return }
+        packsLoading = true
+        rpc.call("modpack_list") { [weak self] result in
+            DispatchQueue.main.async {
+                guard let self = self else { return }
+                self.packsLoading = false
+                if case .success(let any) = result, let list = try? decodeJSON(any, [PackRecord].self) {
+                    self.packs = list
+                    self.packsLoaded = true
+                    self.changed()
+                }
+            }
+        }
+    }
+
+    func exportPack() {
+        guard !selectedVersion.isEmpty else { return }
+        let dest = NSString(string: "~/Downloads/\(selectedVersion).mrpack").expandingTildeInPath
+        rpc.call("modpack_export", ["versionId": selectedVersion, "destination": dest, "name": selectedVersion, "summary": "GlassMC 导出"], timeout: 300) { [weak self] _ in
+            DispatchQueue.main.async { self?.loadPacks() }
+        }
+    }
+
     func loadSaves() {
         guard !savesLoading else { return }
         savesLoading = true
@@ -414,6 +471,8 @@ final class AppKitStore {
             installProgress = 1
             installLabel = "安装完成"
             installTask = nil
+            packsLoaded = false
+            loadPacks()
             self.start()
         case "task.error":
             installLabel = "安装失败：\(p["message"] as? String ?? "未知错误")"

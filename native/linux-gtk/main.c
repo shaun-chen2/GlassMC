@@ -59,12 +59,17 @@ typedef struct {
     JsonArray *backups;
     char *saves_version;
     gboolean saves_loading;
+    char *pack_path;
+    char *pack_summary;
+    JsonArray *packs;
+    gboolean packs_loaded;
 } App;
 
 static void rebuild(App *a);
 static void build_install(App *a);
 static void build_mods(App *a);
 static void build_saves(App *a);
+static void build_packs(App *a);
 static char *theme_json_string(App *a);
 static GtkWidget *card(GtkWidget *child);
 static GtkWidget *label(const char *text, int size, gboolean bold);
@@ -1063,6 +1068,133 @@ static void build_saves(App *a) {
     gtk_box_append(GTK_BOX(a->page_host), box);
 }
 
+static void load_packs_data(App *a) {
+    JsonNode *node = rpc_call_node(a, "modpack_list", "{}");
+    if (node) {
+        if (JSON_NODE_HOLDS_ARRAY(node)) {
+            if (a->packs) json_array_unref(a->packs);
+            a->packs = json_array_ref(json_node_get_array(node));
+        }
+        json_node_unref(node);
+        a->packs_loaded = TRUE;
+    }
+}
+
+static gboolean load_packs_idle(gpointer data) {
+    App *a = data;
+    load_packs_data(a);
+    rebuild(a);
+    return G_SOURCE_REMOVE;
+}
+
+static void on_inspect_pack(GtkButton *b, gpointer data) {
+    (void)b;
+    App *a = data;
+    if (!a->pack_path || !*a->pack_path) return;
+    char *params = g_strdup_printf("{\"path\":\"%s\"}", a->pack_path);
+    JsonObject *r = rpc_call(a, "modpack_inspect", params);
+    g_free(params);
+    if (r) {
+        char *txt = g_strdup_printf("%s · MC %s", jstr(r, "name"),
+            json_object_has_member(r, "dependencies") &&
+            json_object_get_object_member(r, "dependencies") &&
+            json_object_has_member(json_object_get_object_member(r, "dependencies"), "minecraft")
+                ? json_object_get_string_member(json_object_get_object_member(r, "dependencies"), "minecraft") : "?");
+        g_free(a->pack_summary); a->pack_summary = txt;
+        json_object_unref(r);
+        rebuild(a);
+    }
+}
+
+static void on_pack_path(GtkEditable *e, gpointer data) {
+    App *a = data;
+    g_free(a->pack_path);
+    a->pack_path = g_strdup(gtk_editable_get_text(e));
+}
+
+static void on_import_pack(GtkButton *b, gpointer data) {
+    (void)b;
+    App *a = data;
+    if (!a->pack_path || !*a->pack_path || a->install_task) return;
+    a->packs_loaded = FALSE;
+    char *params = g_strdup_printf("{\"path\":\"%s\"}", a->pack_path);
+    JsonObject *r = rpc_call(a, "modpack_import_start", params);
+    g_free(params);
+    if (r) {
+        const char *tid = jstr(r, "taskId");
+        if (*tid) {
+            g_free(a->install_task); a->install_task = g_strdup(tid);
+            if (a->install_poll) g_source_remove(a->install_poll);
+            a->install_poll = g_timeout_add(500, poll_install, a);
+        }
+        json_object_unref(r);
+        rebuild(a);
+    }
+}
+
+static void on_export_pack(GtkButton *b, gpointer data) {
+    (void)b;
+    App *a = data;
+    if (!a->selected) return;
+    char *dest = g_build_filename(g_get_home_dir(), "Downloads", g_strconcat(a->selected, ".mrpack", NULL), NULL);
+    char *params = g_strdup_printf("{\"versionId\":\"%s\",\"destination\":\"%s\",\"name\":\"%s\",\"summary\":\"GlassMC 导出\"}",
+        a->selected, dest, a->selected);
+    JsonObject *r = rpc_call(a, "modpack_export", params);
+    g_free(params); g_free(dest);
+    if (r) json_object_unref(r);
+    rebuild(a);
+}
+
+static void on_refresh_packs(GtkButton *b, gpointer data) {
+    (void)b;
+    App *a = data;
+    load_packs_data(a);
+    rebuild(a);
+}
+
+static void build_packs(App *a) {
+    GtkWidget *box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 8);
+    GtkWidget *head = gtk_box_new(GTK_ORIENTATION_VERTICAL, 4);
+    gtk_box_append(GTK_BOX(head), label("整合包", 18, TRUE));
+    GtkWidget *row = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 6);
+    GtkWidget *pe = gtk_entry_new();
+    gtk_entry_set_placeholder_text(GTK_ENTRY(pe), "粘贴 .mrpack 路径");
+    gtk_widget_set_size_request(pe, 360, -1);
+    if (a->pack_path) gtk_editable_set_text(GTK_EDITABLE(pe), a->pack_path);
+    g_signal_connect(pe, "changed", G_CALLBACK(on_pack_path), a);
+    gtk_box_append(GTK_BOX(row), pe);
+    GtkWidget *ins = gtk_button_new_with_label("检查");
+    g_signal_connect(ins, "clicked", G_CALLBACK(on_inspect_pack), a);
+    gtk_box_append(GTK_BOX(row), ins);
+    GtkWidget *imp = gtk_button_new_with_label("导入");
+    g_signal_connect(imp, "clicked", G_CALLBACK(on_import_pack), a);
+    gtk_box_append(GTK_BOX(row), imp);
+    gtk_box_append(GTK_BOX(head), row);
+    if (a->pack_summary) gtk_box_append(GTK_BOX(head), label(a->pack_summary, 10, FALSE));
+    GtkWidget *exp = gtk_button_new_with_label("导出当前版本");
+    g_signal_connect(exp, "clicked", G_CALLBACK(on_export_pack), a);
+    gtk_box_append(GTK_BOX(head), exp);
+    gtk_box_append(GTK_BOX(box), card(head));
+
+    if (!a->packs_loaded) g_idle_add(load_packs_idle, a);
+    GtkWidget *list = gtk_box_new(GTK_ORIENTATION_VERTICAL, 3);
+    gtk_box_append(GTK_BOX(list), label("已导入", 12, TRUE));
+    if (!a->packs || json_array_get_length(a->packs) == 0) {
+        gtk_box_append(GTK_BOX(list), label("还没有导入整合包。", 10, FALSE));
+    } else {
+        for (guint i = 0; i < json_array_get_length(a->packs); i++) {
+            JsonObject *p = json_array_get_object_element(a->packs, i);
+            char *txt = g_strdup_printf("%s · %s · %s %s · %d 个文件",
+                jstr(p, "name"), jstr(p, "gameVersion"), jstr(p, "loader"),
+                jstr(p, "loaderVersion"), jint(p, "modCount"));
+            gtk_box_append(GTK_BOX(list), label(txt, 10, FALSE));
+            g_free(txt);
+        }
+    }
+    gtk_box_append(GTK_BOX(box), card(list));
+    gtk_box_append(GTK_BOX(a->page_host), box);
+}
+
 static void build_versions(App *a) {
     JsonArray *arr = a->boot ? json_object_get_array_member(a->boot, "installed") : NULL;
     if (!arr || json_array_get_length(arr) == 0) {
@@ -1317,6 +1449,7 @@ static void rebuild(App *a) {
     else if (g_strcmp0(page, "install") == 0) build_install(a);
     else if (g_strcmp0(page, "mods") == 0) build_mods(a);
     else if (g_strcmp0(page, "saves") == 0) build_saves(a);
+    else if (g_strcmp0(page, "packs") == 0) build_packs(a);
     else if (g_strcmp0(page, "accounts") == 0) build_accounts(a);
     else if (g_strcmp0(page, "settings") == 0) build_settings(a);
     else if (g_strcmp0(page, "theme") == 0) build_theme(a);
@@ -1431,8 +1564,8 @@ static void build_sidebar(App *a, GtkWidget *root) {
     gtk_widget_set_margin_top(brand, 14);
     gtk_widget_set_margin_start(brand, 12);
     gtk_box_append(GTK_BOX(side), brand);
-    const char *items[][2] = {{"首页", "home"}, {"版本", "versions"}, {"安装", "install"}, {"模组", "mods"}, {"存档", "saves"}, {"账号", "accounts"}, {"设置", "settings"}, {"外观", "theme"}};
-    for (int i = 0; i < 8; i++) {
+    const char *items[][2] = {{"首页", "home"}, {"版本", "versions"}, {"安装", "install"}, {"模组", "mods"}, {"存档", "saves"}, {"整合包", "packs"}, {"账号", "accounts"}, {"设置", "settings"}, {"外观", "theme"}};
+    for (int i = 0; i < 9; i++) {
         GtkWidget *b = gtk_button_new_with_label(items[i][0]);
         gtk_widget_set_halign(b, GTK_ALIGN_FILL);
         gtk_widget_add_css_class(b, "nav");

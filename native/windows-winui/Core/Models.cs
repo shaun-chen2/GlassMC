@@ -2,6 +2,26 @@ using System.Text.Json.Serialization;
 
 namespace GlassMC.Core;
 
+public sealed class PackIndex
+{
+    public int FormatVersion { get; set; } = 1;
+    public string Game { get; set; } = "minecraft";
+    public string VersionId { get; set; } = "";
+    public string Name { get; set; } = "";
+    public string Summary { get; set; } = "";
+    public Dictionary<string, string> Dependencies { get; set; } = new();
+}
+
+public sealed class PackRecord
+{
+    public string InstanceId { get; set; } = "";
+    public string Name { get; set; } = "";
+    public string GameVersion { get; set; } = "";
+    public string Loader { get; set; } = "";
+    public string LoaderVersion { get; set; } = "";
+    public int ModCount { get; set; }
+}
+
 public sealed class WorldInfo
 {
     public string Id { get; set; } = "";

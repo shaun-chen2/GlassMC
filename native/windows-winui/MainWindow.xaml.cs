@@ -46,6 +46,10 @@ public sealed partial class MainWindow : Window
     private List<BackupInfo> _backups = new();
     private string _savesVersion = "";
     private bool _savesLoading;
+    private string _packPath = "";
+    private PackIndex? _packInfo;
+    private List<PackRecord> _packs = new();
+    private bool _packsLoaded;
 
     private SolidColorBrush CardBrush => new(WithAlpha(ParseColor(_activeTheme.Colors?.Card ?? "#FFFFFF"), _activeTheme.Alpha?.Card ?? 0.062));
     private SolidColorBrush BorderBrush => new(WithAlpha(ParseColor(_activeTheme.Colors?.Border ?? "#88B4DC"), _activeTheme.Alpha?.Border ?? 0.17));
@@ -129,6 +133,7 @@ public sealed partial class MainWindow : Window
             case "install": RenderInstall(); break;
             case "mods": RenderMods(); break;
             case "saves": RenderSaves(); break;
+            case "packs": RenderPacks(); break;
             case "accounts": RenderAccounts(); break;
             case "settings": RenderSettings(); break;
             case "theme": RenderTheme(); break;
@@ -499,7 +504,7 @@ public sealed partial class MainWindow : Window
         }
         else if (method == "task.done")
         {
-            _installProgress = 1; _installLabel = "安装完成"; _installTask = null; _modsVersion = ""; _ = StartAsync(); RenderPage();
+            _installProgress = 1; _installLabel = "安装完成"; _installTask = null; _modsVersion = ""; _packsLoaded = false; _ = StartAsync(); RenderPage();
         }
         else if (method == "task.error")
         {
@@ -731,6 +736,71 @@ public sealed partial class MainWindow : Window
     {
         try { await _rpc.CallAsync("saves_delete_backup", new Dictionary<string, object> { ["backupId"] = id }); await LoadSavesAsync(); }
         catch { }
+    }
+
+    private void RenderPacks()
+    {
+        var box = new StackPanel { Spacing = 6 };
+        box.Children.Add(Text("整合包", 18, true));
+        var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
+        var path = new TextBox { PlaceholderText = "粘贴 .mrpack 路径", Text = _packPath, Width = 320 };
+        path.TextChanged += (_, _) => _packPath = path.Text;
+        row.Children.Add(path);
+        var inspect = new Button { Content = "检查" };
+        inspect.Click += async (_, _) => await InspectPackAsync();
+        row.Children.Add(inspect);
+        var imp = new Button { Content = "导入", IsEnabled = _installTask == null };
+        imp.Click += async (_, _) => await ImportPackAsync();
+        row.Children.Add(imp);
+        box.Children.Add(row);
+        if (_packInfo != null)
+            box.Children.Add(Text($"{_packInfo.Name} · MC {_packInfo.Dependencies.GetValueOrDefault("minecraft", "?")}", 10, false, DimBrush));
+        var exp = new Button { Content = "导出当前版本", IsEnabled = !string.IsNullOrEmpty(_selectedVersion) };
+        exp.Click += async (_, _) => await ExportPackAsync();
+        box.Children.Add(exp);
+        PageHost.Children.Add(Card(box));
+
+        var list = new StackPanel { Spacing = 4 };
+        list.Children.Add(Text("已导入", 12, true));
+        if (_packs.Count == 0) list.Children.Add(Text("还没有导入整合包。", 10.5, false, DimBrush));
+        foreach (var p in _packs)
+            list.Children.Add(Text($"{p.Name} · {p.GameVersion} · {p.Loader} {p.LoaderVersion} · {p.ModCount} 个文件", 10, false, null));
+        PageHost.Children.Add(Card(list));
+        if (!_packsLoaded) _ = LoadPacksAsync();
+    }
+
+    private async Task InspectPackAsync()
+    {
+        try { _packInfo = await _rpc.CallAsync<PackIndex>("modpack_inspect", new Dictionary<string, object> { ["path"] = _packPath }, 60000); }
+        catch (Exception ex) { _installLabel = "整合包检查失败：" + ex.Message; }
+        RenderPage();
+    }
+
+    private async Task ImportPackAsync()
+    {
+        if (_installTask != null) return;
+        _installProgress = 0; _installLabel = "准备导入整合包";
+        try
+        {
+            var res = await _rpc.CallAsync("modpack_import_start", new Dictionary<string, object> { ["path"] = _packPath });
+            if (res.TryGetProperty("taskId", out var tid)) _installTask = tid.GetString();
+            RenderPage();
+        }
+        catch (Exception ex) { _installLabel = "整合包导入启动失败：" + ex.Message; RenderPage(); }
+    }
+
+    private async Task ExportPackAsync()
+    {
+        var dest = System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Downloads", _selectedVersion + ".mrpack");
+        try { await _rpc.CallAsync("modpack_export", new Dictionary<string, object> { ["versionId"] = _selectedVersion, ["destination"] = dest, ["name"] = _selectedVersion, ["summary"] = "GlassMC 导出" }, 300000); }
+        catch (Exception ex) { _installLabel = "整合包导出失败：" + ex.Message; RenderPage(); }
+    }
+
+    private async Task LoadPacksAsync()
+    {
+        try { _packs = await _rpc.CallAsync<List<PackRecord>>("modpack_list"); _packsLoaded = true; }
+        catch { }
+        RenderPage();
     }
 
     private void RenderAccounts()
