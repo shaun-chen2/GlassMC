@@ -42,6 +42,7 @@ final class ThemeEditorView: NSView {
         let v = NSView()
         v.wantsLayer = true
         v.layer?.cornerRadius = 12
+        v.layer?.cornerCurve = .continuous
         v.layer?.backgroundColor = store.cardColor.cgColor
         v.layer?.borderColor = store.borderColor.cgColor
         v.layer?.borderWidth = 1

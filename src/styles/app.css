@@ -1253,3 +1253,8 @@ html[data-theme="light"] .ts-css, html[data-theme="light"] .ts-json { background
   .ts-grid { grid-template-columns: 1fr; }
   .ts-preset-grid, .ts-market { grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); }
 }
+
+/* 连续曲率圆角：支持的引擎会按 squircle 绘制，不支持的继续用 border-radius。 */
+*, *::before, *::after {
+  corner-shape: squircle;
+}

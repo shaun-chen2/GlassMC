@@ -228,7 +228,7 @@ struct HomeView: View {
                 }
                 .frame(height: 170)
                 .padding(10)
-                .background(RoundedRectangle(cornerRadius: 8).fill(Color(hex: "#121212").opacity(app.isLight ? 0.05 : 0.28)))
+                .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color(hex: "#121212").opacity(app.isLight ? 0.05 : 0.28)))
             }
         }
     }
@@ -244,7 +244,7 @@ struct VersionsView: View {
             ForEach(versions) { v in
                 Button { app.select(v.id) } label: {
                     HStack(spacing: 12) {
-                        RoundedRectangle(cornerRadius: 8).fill(v.id == app.selectedVersion ? app.accent.opacity(0.22) : app.card)
+                        RoundedRectangle(cornerRadius: 8, style: .continuous).fill(v.id == app.selectedVersion ? app.accent.opacity(0.22) : app.card)
                             .frame(width: 34, height: 34)
                             .overlay(Image(systemName: "cube.fill").font(.system(size: 14)).foregroundStyle(v.id == app.selectedVersion ? app.accent : app.dimText))
                         VStack(alignment: .leading, spacing: 3) {
@@ -260,8 +260,8 @@ struct VersionsView: View {
                         }
                     }
                     .padding(12)
-                    .background(RoundedRectangle(cornerRadius: 12).fill(app.card))
-                    .overlay(RoundedRectangle(cornerRadius: 12).stroke(v.id == app.selectedVersion ? app.accent.opacity(0.5) : app.border, lineWidth: 1))
+                    .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(app.card))
+                    .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(v.id == app.selectedVersion ? app.accent.opacity(0.5) : app.border, lineWidth: 1))
                 }
                 .buttonStyle(.plain)
             }
@@ -309,8 +309,8 @@ struct AccountsView: View {
                 }
             }
             .padding(12)
-            .background(RoundedRectangle(cornerRadius: 12).fill(app.card))
-            .overlay(RoundedRectangle(cornerRadius: 12).stroke(app.border, lineWidth: 1))
+            .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(app.card))
+            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(app.border, lineWidth: 1))
         }
     }
 }
@@ -579,8 +579,8 @@ struct ThemeView: View {
                                 if draft.theme.id == p.id { Image(systemName: "checkmark").font(.system(size: 9)).foregroundStyle(app.accent) }
                             }
                             .padding(8)
-                            .background(RoundedRectangle(cornerRadius: 8).fill(app.card))
-                            .overlay(RoundedRectangle(cornerRadius: 8).stroke(app.border, lineWidth: 1))
+                            .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(app.card))
+                            .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).stroke(app.border, lineWidth: 1))
                         }
                         .buttonStyle(.plain)
                     }
@@ -637,7 +637,7 @@ struct ThemeView: View {
                     .frame(minHeight: 160)
                     .scrollContentBackground(.hidden)
                     .padding(8)
-                    .background(RoundedRectangle(cornerRadius: 8).fill(Color(hex: "#121212").opacity(0.18)))
+                    .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color(hex: "#121212").opacity(0.18)))
             }
         }
     }

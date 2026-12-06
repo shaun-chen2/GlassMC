@@ -1,7 +1,7 @@
 # GlassMC 全文语料
 
 > 站点：https://glassmc.shuan.uk/
-> 内容更新时间：2026-12-03（由 Scripts/gen-geo.py 自动生成）
+> 内容更新时间：2026-12-06（由 Scripts/gen-geo.py 自动生成）
 > 内容：介绍页正文 + 仓库内技术文档。许可 GPLv3。
 
 ---

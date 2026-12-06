@@ -127,6 +127,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
         let mark = NSView()
         mark.wantsLayer = true
         mark.layer?.cornerRadius = 9
+        mark.layer?.cornerCurve = .continuous
         mark.layer?.backgroundColor = store.accent.cgColor
         mark.translatesAutoresizingMaskIntoConstraints = false
         mark.widthAnchor.constraint(equalToConstant: 28).isActive = true
@@ -178,7 +179,8 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
             b.contentTintColor = store.dimColor
             b.wantsLayer = true
             b.layer?.cornerRadius = 8
-            b.translatesAutoresizingMaskIntoConstraints = false
+            b.layer?.cornerCurve = .continuous
+        b.translatesAutoresizingMaskIntoConstraints = false
             b.heightAnchor.constraint(equalToConstant: 34).isActive = true
             b.widthAnchor.constraint(equalToConstant: 192).isActive = true
             navButtons.append(b)
@@ -188,6 +190,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
         let account = NSView()
         account.wantsLayer = true
         account.layer?.cornerRadius = 9
+        account.layer?.cornerCurve = .continuous
         account.layer?.backgroundColor = store.cardColor.cgColor
         account.layer?.borderColor = store.borderColor.cgColor
         account.layer?.borderWidth = 1
@@ -214,6 +217,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
         let avatar = NSView()
         avatar.wantsLayer = true
         avatar.layer?.cornerRadius = 15
+        avatar.layer?.cornerCurve = .continuous
         avatar.layer?.backgroundColor = store.accent.withAlphaComponent(0.25).cgColor
         avatar.translatesAutoresizingMaskIntoConstraints = false
         account.addSubview(avatar)
@@ -288,6 +292,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
         let v = NSView()
         v.wantsLayer = true
         v.layer?.cornerRadius = 14
+        v.layer?.cornerCurve = .continuous
         v.layer?.backgroundColor = store.cardColor.cgColor
         v.layer?.borderColor = store.borderColor.cgColor
         v.layer?.borderWidth = 1
@@ -389,6 +394,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
         let box = NSView()
         box.wantsLayer = true
         box.layer?.cornerRadius = 12
+        box.layer?.cornerCurve = .continuous
         box.layer?.backgroundColor = store.cardColor.cgColor
         box.layer?.borderColor = store.borderColor.cgColor
         box.layer?.borderWidth = 1
