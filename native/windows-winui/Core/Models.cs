@@ -2,6 +2,52 @@ using System.Text.Json.Serialization;
 
 namespace GlassMC.Core;
 
+public sealed class CrashExplain
+{
+    public string Title { get; set; } = "";
+    public string Reason { get; set; } = "";
+    public List<string> Suggestions { get; set; } = new();
+    public string Excerpt { get; set; } = "";
+    public string Source { get; set; } = "";
+    public long At { get; set; }
+    public string Code { get; set; } = "";
+}
+
+public sealed class CleanupItem
+{
+    public string Id { get; set; } = "";
+    public string Path { get; set; } = "";
+    public ulong Size { get; set; }
+    public string Kind { get; set; } = "";
+    public string Description { get; set; } = "";
+}
+
+public sealed class TcSnapshot
+{
+    public bool Ready { get; set; }
+    public bool Preparing { get; set; }
+    public string PrepareText { get; set; } = "";
+    public string? Error { get; set; }
+    public int? Port { get; set; }
+    public string Version { get; set; } = "";
+    public string Easytier { get; set; } = "";
+    public bool BinaryInstalled { get; set; }
+}
+
+public sealed class ServerEntry
+{
+    public string Id { get; set; } = "";
+    public string Name { get; set; } = "";
+    public string Address { get; set; } = "";
+    public int Port { get; set; }
+    public bool Pinned { get; set; }
+    public string? Icon { get; set; }
+    public long? LastPingMs { get; set; }
+    public long? PlayersOnline { get; set; }
+    public string? Motd { get; set; }
+    public long UpdatedAt { get; set; }
+}
+
 public sealed class PackIndex
 {
     public int FormatVersion { get; set; } = 1;

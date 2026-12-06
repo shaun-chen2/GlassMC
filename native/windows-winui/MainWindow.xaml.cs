@@ -50,6 +50,14 @@ public sealed partial class MainWindow : Window
     private PackIndex? _packInfo;
     private List<PackRecord> _packs = new();
     private bool _packsLoaded;
+    private TcSnapshot? _tc;
+    private CrashExplain? _crash;
+    private List<CleanupItem> _cleanup = new();
+    private List<ServerEntry> _servers = new();
+    private string _tcRoom = "";
+    private bool _onlineLoaded;
+    private bool _diagLoaded;
+    private bool _serversLoaded;
 
     private SolidColorBrush CardBrush => new(WithAlpha(ParseColor(_activeTheme.Colors?.Card ?? "#FFFFFF"), _activeTheme.Alpha?.Card ?? 0.062));
     private SolidColorBrush BorderBrush => new(WithAlpha(ParseColor(_activeTheme.Colors?.Border ?? "#88B4DC"), _activeTheme.Alpha?.Border ?? 0.17));
@@ -134,6 +142,9 @@ public sealed partial class MainWindow : Window
             case "mods": RenderMods(); break;
             case "saves": RenderSaves(); break;
             case "packs": RenderPacks(); break;
+            case "online": RenderOnline(); break;
+            case "servers": RenderServers(); break;
+            case "diagnostics": RenderDiagnostics(); break;
             case "accounts": RenderAccounts(); break;
             case "settings": RenderSettings(); break;
             case "theme": RenderTheme(); break;
@@ -801,6 +812,180 @@ public sealed partial class MainWindow : Window
         try { _packs = await _rpc.CallAsync<List<PackRecord>>("modpack_list"); _packsLoaded = true; }
         catch { }
         RenderPage();
+    }
+
+    private void RenderOnline()
+    {
+        var head = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
+        head.Children.Add(Text("联机", 18, true));
+        head.Children.Add(Text(_tc?.Ready == true ? "已就绪" : (_tc?.Preparing == true ? "准备中" : "未启动"), 10, false, DimBrush));
+        var refresh = new Button { Content = "刷新" };
+        refresh.Click += async (_, _) => await RefreshOnlineAsync();
+        head.Children.Add(refresh);
+        PageHost.Children.Add(Card(head));
+
+        var body = new StackPanel { Spacing = 6 };
+        if (_tc != null)
+        {
+            body.Children.Add(Text($"Terracotta {_tc.Version}" + (_tc.Port != null ? $" · 端口 {_tc.Port}" : ""), 11, true));
+            if (!string.IsNullOrEmpty(_tc.Error)) body.Children.Add(Text(_tc.Error, 10, false, new SolidColorBrush(Colors.IndianRed)));
+            if (_tc.Preparing) body.Children.Add(Text(_tc.PrepareText, 10, false, DimBrush));
+        }
+        var actions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
+        var start = new Button { Content = "启动/刷新隧道" };
+        start.Click += async (_, _) => await RefreshOnlineAsync();
+        actions.Children.Add(start);
+        var create = new Button { Content = "创建房间", IsEnabled = _tc?.Ready == true };
+        create.Click += async (_, _) => await CreateRoomAsync();
+        actions.Children.Add(create);
+        var leave = new Button { Content = "退出" };
+        leave.Click += async (_, _) => await LeaveRoomAsync();
+        actions.Children.Add(leave);
+        body.Children.Add(actions);
+        var jrow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
+        var room = new TextBox { PlaceholderText = "房间码", Text = _tcRoom, Width = 160 };
+        room.TextChanged += (_, _) => _tcRoom = room.Text;
+        jrow.Children.Add(room);
+        var join = new Button { Content = "加入房间", IsEnabled = _tc?.Ready == true };
+        join.Click += async (_, _) => await JoinRoomAsync();
+        jrow.Children.Add(join);
+        body.Children.Add(jrow);
+        PageHost.Children.Add(Card(body));
+        if (!_onlineLoaded) _ = LoadOnlineAsync();
+    }
+
+    private void RenderServers()
+    {
+        var head = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
+        head.Children.Add(Text("服务器", 18, true));
+        var ping = new Button { Content = "全部 Ping" };
+        ping.Click += async (_, _) => await PingServersAsync();
+        head.Children.Add(ping);
+        PageHost.Children.Add(Card(head));
+
+        var list = new StackPanel { Spacing = 4 };
+        if (_servers.Count == 0) list.Children.Add(Text("还没有收藏服务器。", 10.5, false, DimBrush));
+        foreach (var srv in _servers)
+        {
+            var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
+            var info = new StackPanel { Spacing = 1 };
+            info.Children.Add(Text(string.IsNullOrEmpty(srv.Name) ? srv.Address : srv.Name, 11, true));
+            info.Children.Add(Text($"{srv.Address}:{srv.Port}" + (srv.LastPingMs != null ? $" · {srv.LastPingMs} ms" : "") + (srv.PlayersOnline != null ? $" · {srv.PlayersOnline} 人" : ""), 9, false, DimBrush));
+            row.Children.Add(info);
+            var del = new Button { Content = "删除", Tag = srv.Id };
+            del.Click += async (_, _) => await RemoveServerAsync(srv.Id);
+            row.Children.Add(del);
+            list.Children.Add(row);
+        }
+        PageHost.Children.Add(Card(list));
+        if (!_serversLoaded) _ = LoadServersAsync();
+    }
+
+    private void RenderDiagnostics()
+    {
+        var head = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
+        head.Children.Add(Text("诊断", 18, true));
+        var scan = new Button { Content = "重新扫描" };
+        scan.Click += async (_, _) => await LoadDiagnosticsAsync();
+        head.Children.Add(scan);
+        var export = new Button { Content = "导出日志" };
+        export.Click += async (_, _) => await ExportLogsAsync();
+        head.Children.Add(export);
+        PageHost.Children.Add(Card(head));
+
+        if (_crash != null && !string.IsNullOrEmpty(_crash.Title))
+        {
+            var box = new StackPanel { Spacing = 3 };
+            box.Children.Add(Text(_crash.Title, 12, true));
+            box.Children.Add(Text(_crash.Reason, 10, false, DimBrush));
+            foreach (var s in _crash.Suggestions) box.Children.Add(Text("· " + s, 10, false, DimBrush));
+            if (!string.IsNullOrEmpty(_crash.Excerpt)) box.Children.Add(Text(_crash.Excerpt, 9, false, DimBrush));
+            PageHost.Children.Add(Card(box));
+        }
+
+        var cleanup = new StackPanel { Spacing = 3 };
+        cleanup.Children.Add(Text("可清理项", 12, true));
+        if (_cleanup.Count == 0) cleanup.Children.Add(Text("没有可清理项。", 10, false, DimBrush));
+        foreach (var item in _cleanup) cleanup.Children.Add(Text($"{item.Description} · {item.Size / 1024 / 1024} MB", 10, false, DimBrush));
+        PageHost.Children.Add(Card(cleanup));
+        if (!_diagLoaded) _ = LoadDiagnosticsAsync();
+    }
+
+    private async Task LoadOnlineAsync()
+    {
+        try { _tc = await _rpc.CallAsync<TcSnapshot>("tc_snapshot"); _onlineLoaded = true; }
+        catch { }
+        RenderPage();
+    }
+
+    private async Task RefreshOnlineAsync()
+    {
+        try { await _rpc.CallAsync("tc_refresh", null, 300000); } catch (Exception ex) { _installLabel = "联机准备失败：" + ex.Message; }
+        await LoadOnlineAsync();
+    }
+
+    private async Task CreateRoomAsync()
+    {
+        try { await _rpc.CallAsync("tc_create_room", new Dictionary<string, object> { ["player"] = _boot?.ActiveAccount?.Username ?? "Player" }); }
+        catch (Exception ex) { _installLabel = "创建房间失败：" + ex.Message; }
+        await LoadOnlineAsync();
+    }
+
+    private async Task JoinRoomAsync()
+    {
+        try { await _rpc.CallAsync("tc_join_room", new Dictionary<string, object> { ["room"] = _tcRoom, ["player"] = _boot?.ActiveAccount?.Username ?? "Player" }); }
+        catch (Exception ex) { _installLabel = "加入房间失败：" + ex.Message; }
+        await LoadOnlineAsync();
+    }
+
+    private async Task LeaveRoomAsync()
+    {
+        try { await _rpc.CallAsync("tc_leave"); } catch { }
+        await LoadOnlineAsync();
+    }
+
+    private async Task LoadServersAsync()
+    {
+        try { _servers = await _rpc.CallAsync<List<ServerEntry>>("servers_list"); _serversLoaded = true; }
+        catch { }
+        RenderPage();
+    }
+
+    private async Task PingServersAsync()
+    {
+        try { _servers = await _rpc.CallAsync<List<ServerEntry>>("servers_ping_all", null, 60000); _serversLoaded = true; }
+        catch { }
+        RenderPage();
+    }
+
+    private async Task RemoveServerAsync(string id)
+    {
+        try { await _rpc.CallAsync("servers_remove", new Dictionary<string, object> { ["id"] = id }); } catch { }
+        _serversLoaded = false;
+        await LoadServersAsync();
+    }
+
+    private async Task LoadDiagnosticsAsync()
+    {
+        try
+        {
+            _crash = await _rpc.CallAsync<CrashExplain>("diagnostics_crash", new Dictionary<string, object> { ["versionId"] = _selectedVersion });
+            _cleanup = await _rpc.CallAsync<List<CleanupItem>>("diagnostics_cleanup_scan", new Dictionary<string, object> { ["versionId"] = _selectedVersion });
+            _diagLoaded = true;
+        }
+        catch { }
+        RenderPage();
+    }
+
+    private async Task ExportLogsAsync()
+    {
+        try
+        {
+            var res = await _rpc.CallAsync("diagnostics_logs_export", new Dictionary<string, object> { ["versionId"] = _selectedVersion }, 120000);
+            if (res.TryGetProperty("path", out var p)) _installLabel = "日志已导出：" + p.GetString();
+            RenderPage();
+        }
+        catch (Exception ex) { _installLabel = "日志导出失败：" + ex.Message; RenderPage(); }
     }
 
     private void RenderAccounts()
