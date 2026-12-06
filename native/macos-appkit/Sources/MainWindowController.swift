@@ -167,7 +167,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
             navStack.topAnchor.constraint(equalTo: brand.bottomAnchor, constant: 22),
         ])
 
-        let items: [(String, String)] = [("首页", "house"), ("版本", "cube.box"), ("安装", "arrow.down.circle"), ("模组", "puzzlepiece.extension"), ("存档", "archivebox"), ("整合包", "shippingbox"), ("账号", "person.crop.circle"), ("设置", "gearshape"), ("外观", "paintpalette")]
+        let items: [(String, String)] = [("首页", "house"), ("版本", "cube.box"), ("安装", "arrow.down.circle"), ("模组", "puzzlepiece.extension"), ("存档", "archivebox"), ("整合包", "shippingbox"), ("联机", "network"), ("服务器", "server.rack"), ("诊断", "stethoscope"), ("账号", "person.crop.circle"), ("设置", "gearshape"), ("外观", "paintpalette")]
         for (i, item) in items.enumerated() {
             let b = NSButton(title: item.0, target: self, action: #selector(navClicked(_:)))
             b.tag = i
@@ -257,7 +257,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
         guard let window = window else { return }
         window.backgroundColor = store.shellColor
         window.contentView?.layer?.backgroundColor = store.shellColor.cgColor
-        titleLabel.stringValue = ["首页", "版本", "安装", "模组", "存档", "整合包", "账号", "设置", "外观"][store.page]
+        titleLabel.stringValue = ["首页", "版本", "安装", "模组", "存档", "整合包", "联机", "服务器", "诊断", "账号", "设置", "外观"][store.page]
         titleLabel.textColor = store.textColor
         statusLabel.stringValue = store.status
         statusLabel.textColor = store.dimColor
@@ -320,8 +320,11 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
         case 3: return modsPage()
         case 4: return savesPage()
         case 5: return packsPage()
-        case 6: return accountsPage()
-        case 7: return settingsPage()
+        case 6: return onlinePage()
+        case 7: return serversPage()
+        case 8: return diagnosticsPage()
+        case 9: return accountsPage()
+        case 10: return settingsPage()
         default: return themePage()
         }
     }
@@ -954,6 +957,169 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
     }
     @objc private func importPackAction() { store.importPack() }
     @objc private func exportPackAction() { store.exportPack() }
+
+    private func onlinePage() -> NSView {
+        let stack = NSStackView()
+        stack.orientation = .vertical
+        stack.alignment = .leading
+        stack.spacing = 12
+        let head = NSStackView()
+        head.orientation = .horizontal
+        head.spacing = 8
+        head.addArrangedSubview(label("联机", size: 18, weight: .semibold, color: store.textColor))
+        if let tc = store.tc {
+            head.addArrangedSubview(label(tc.ready ? "已就绪" : (tc.preparing ? "准备中" : "未启动"), size: 10, color: store.dimColor))
+        }
+        let refresh = NSButton(title: "刷新", target: self, action: #selector(refreshOnline))
+        refresh.bezelStyle = .rounded
+        head.addArrangedSubview(refresh)
+        addFull(card(head), to: stack)
+
+        let body = NSStackView()
+        body.orientation = .vertical
+        body.alignment = .leading
+        body.spacing = 6
+        if let tc = store.tc {
+            body.addArrangedSubview(label("Terracotta \(tc.version)" + (tc.port.map { " · 端口 \($0)" } ?? ""), size: 11, color: store.textColor))
+            if let e = tc.error, !e.isEmpty { body.addArrangedSubview(label(e, size: 10, color: .systemRed)) }
+            if tc.preparing { body.addArrangedSubview(label(tc.prepareText, size: 10, color: store.dimColor)) }
+        }
+        let actions = NSStackView()
+        actions.orientation = .horizontal
+        actions.spacing = 6
+        let start = NSButton(title: store.tcBusy ? "处理中…" : "启动/刷新隧道", target: self, action: #selector(refreshOnline))
+        start.bezelStyle = .rounded
+        start.isEnabled = !store.tcBusy
+        actions.addArrangedSubview(start)
+        let create = NSButton(title: "创建房间", target: self, action: #selector(createRoom))
+        create.bezelStyle = .rounded
+        create.isEnabled = !store.tcBusy && store.tc?.ready == true
+        actions.addArrangedSubview(create)
+        let leave = NSButton(title: "退出", target: self, action: #selector(leaveRoom))
+        leave.bezelStyle = .rounded
+        leave.isEnabled = !store.tcBusy
+        actions.addArrangedSubview(leave)
+        body.addArrangedSubview(actions)
+        let jrow = NSStackView()
+        jrow.orientation = .horizontal
+        jrow.spacing = 6
+        let room = NSTextField(string: store.tcRoom)
+        room.placeholderString = "房间码"
+        room.translatesAutoresizingMaskIntoConstraints = false
+        room.widthAnchor.constraint(equalToConstant: 160).isActive = true
+        room.target = self; room.action = #selector(joinRoom(_:))
+        jrow.addArrangedSubview(room)
+        let join = NSButton(title: "加入房间", target: self, action: #selector(joinRoomAction))
+        join.bezelStyle = .rounded
+        join.isEnabled = !store.tcBusy && store.tc?.ready == true
+        jrow.addArrangedSubview(join)
+        body.addArrangedSubview(jrow)
+        addFull(card(body), to: stack)
+        if !store.onlineLoaded { store.loadOnline() }
+        return stack
+    }
+
+    private func serversPage() -> NSView {
+        let stack = NSStackView()
+        stack.orientation = .vertical
+        stack.alignment = .leading
+        stack.spacing = 12
+        let head = NSStackView()
+        head.orientation = .horizontal
+        head.spacing = 8
+        head.addArrangedSubview(label("服务器", size: 18, weight: .semibold, color: store.textColor))
+        let ping = NSButton(title: "全部 Ping", target: self, action: #selector(pingServersAction))
+        ping.bezelStyle = .rounded
+        head.addArrangedSubview(ping)
+        addFull(card(head), to: stack)
+
+        let list = NSStackView()
+        list.orientation = .vertical
+        list.alignment = .leading
+        list.spacing = 4
+        if store.servers.isEmpty {
+            list.addArrangedSubview(label("还没有收藏服务器。", size: 10.5, color: store.dimColor))
+        } else {
+            for srv in store.servers {
+                let row = NSStackView()
+                row.orientation = .horizontal
+                row.spacing = 8
+                let info = NSStackView()
+                info.orientation = .vertical
+                info.spacing = 1
+                info.addArrangedSubview(label(srv.name.isEmpty ? srv.address : srv.name, size: 11, color: store.textColor))
+                let ms = srv.lastPingMs.map { " · \($0) ms" } ?? ""
+                let pl = srv.playersOnline.map { " · \($0) 人" } ?? ""
+                info.addArrangedSubview(label("\(srv.address):\(srv.port)\(ms)\(pl)", size: 9, color: store.dimColor))
+                row.addArrangedSubview(info)
+                let sp = NSView(); sp.setContentHuggingPriority(.defaultLow, for: .horizontal); row.addArrangedSubview(sp)
+                let del = NSButton(title: "删除", target: self, action: #selector(removeServerAction(_:)))
+                del.bezelStyle = .rounded
+                del.toolTip = srv.id
+                row.addArrangedSubview(del)
+                addFull(row, to: list)
+            }
+        }
+        addFull(card(list), to: stack)
+        if !store.serversLoaded { store.loadServers() }
+        return stack
+    }
+
+    private func diagnosticsPage() -> NSView {
+        let stack = NSStackView()
+        stack.orientation = .vertical
+        stack.alignment = .leading
+        stack.spacing = 12
+        let head = NSStackView()
+        head.orientation = .horizontal
+        head.spacing = 8
+        head.addArrangedSubview(label("诊断", size: 18, weight: .semibold, color: store.textColor))
+        let scan = NSButton(title: "重新扫描", target: self, action: #selector(refreshDiagnostics))
+        scan.bezelStyle = .rounded
+        head.addArrangedSubview(scan)
+        let export = NSButton(title: "导出日志", target: self, action: #selector(exportLogsAction))
+        export.bezelStyle = .rounded
+        head.addArrangedSubview(export)
+        addFull(card(head), to: stack)
+
+        if let c = store.crash, !c.title.isEmpty {
+            let crash = NSStackView()
+            crash.orientation = .vertical
+            crash.alignment = .leading
+            crash.spacing = 3
+            crash.addArrangedSubview(label(c.title, size: 12, weight: .semibold, color: store.textColor))
+            crash.addArrangedSubview(label(c.reason, size: 10, color: store.dimColor))
+            for s in c.suggestions { crash.addArrangedSubview(label("· \(s)", size: 10, color: store.dimColor)) }
+            if !c.excerpt.isEmpty { crash.addArrangedSubview(label(c.excerpt, size: 9, color: store.dimColor)) }
+            addFull(card(crash), to: stack)
+        }
+
+        let cleanup = NSStackView()
+        cleanup.orientation = .vertical
+        cleanup.alignment = .leading
+        cleanup.spacing = 3
+        cleanup.addArrangedSubview(label("可清理项", size: 12, weight: .semibold, color: store.textColor))
+        if store.cleanup.isEmpty { cleanup.addArrangedSubview(label("没有可清理项。", size: 10, color: store.dimColor)) }
+        for item in store.cleanup {
+            cleanup.addArrangedSubview(label("\(item.description) · \(item.size / 1024 / 1024) MB", size: 10, color: store.dimColor))
+        }
+        addFull(card(cleanup), to: stack)
+        if !store.diagLoaded { store.loadDiagnostics() }
+        return stack
+    }
+
+    @objc private func refreshOnline() { store.tcRefresh() }
+    @objc private func createRoom() { store.tcCreateRoom() }
+    @objc private func leaveRoom() { store.tcLeave() }
+    @objc private func joinRoom(_ sender: NSTextField) { store.tcRoom = sender.stringValue; store.tcJoinRoom(sender.stringValue) }
+    @objc private func joinRoomAction() { store.tcJoinRoom(store.tcRoom) }
+    @objc private func pingServersAction() { store.pingServers() }
+    @objc private func removeServerAction(_ sender: NSButton) {
+        guard let id = sender.toolTip else { return }
+        store.removeServer(id)
+    }
+    @objc private func refreshDiagnostics() { store.loadDiagnostics() }
+    @objc private func exportLogsAction() { store.exportLogs() }
 
     private func accountsPage() -> NSView {
         let stack = NSStackView()

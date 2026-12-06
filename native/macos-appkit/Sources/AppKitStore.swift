@@ -47,6 +47,15 @@ final class AppKitStore {
     var packs: [PackRecord] = []
     var packsLoaded = false
     var packsLoading = false
+    var crash: CrashExplain?
+    var cleanup: [CleanupItem] = []
+    var tc: TcSnapshot?
+    var tcBusy = false
+    var tcRoom = ""
+    var servers: [ServerEntry] = []
+    var onlineLoaded = false
+    var serversLoaded = false
+    var diagLoaded = false
 
     var filteredRemote: [RemoteVersion] {
         let q = remoteQuery.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
@@ -300,6 +309,105 @@ final class AppKitStore {
                     self.installTask = tid
                 }
                 self.changed()
+            }
+        }
+    }
+
+    func loadDiagnostics() {
+        rpc.call("diagnostics_crash", ["versionId": selectedVersion]) { [weak self] result in
+            DispatchQueue.main.async {
+                guard let self = self else { return }
+                if case .success(let any) = result { self.crash = try? decodeJSON(any, CrashExplain.self); self.diagLoaded = true; self.changed() }
+            }
+        }
+        rpc.call("diagnostics_cleanup_scan", ["versionId": selectedVersion]) { [weak self] result in
+            DispatchQueue.main.async {
+                guard let self = self else { return }
+                if case .success(let any) = result, let list = try? decodeJSON(any, [CleanupItem].self) {
+                    self.cleanup = list; self.diagLoaded = true; self.changed()
+                }
+            }
+        }
+    }
+
+    func exportLogs() {
+        rpc.call("diagnostics_logs_export", ["versionId": selectedVersion], timeout: 120) { [weak self] result in
+            DispatchQueue.main.async {
+                if case .success(let any) = result, let d = any as? [String: Any], let p = d["path"] as? String {
+                    self?.status = "日志已导出：\(p)"
+                }
+            }
+        }
+    }
+
+    func loadOnline() {
+        rpc.call("tc_snapshot") { [weak self] result in
+            DispatchQueue.main.async {
+                guard let self = self else { return }
+                if case .success(let any) = result { self.tc = try? decodeJSON(any, TcSnapshot.self); self.onlineLoaded = true; self.changed() }
+            }
+        }
+    }
+
+    func tcRefresh() {
+        tcBusy = true
+        rpc.call("tc_refresh", timeout: 300) { [weak self] _ in
+            DispatchQueue.main.async { self?.tcBusy = false; self?.loadOnline() }
+        }
+    }
+
+    func tcCreateRoom() {
+        tcBusy = true
+        let player = boot?.activeAccount?.username ?? "Player"
+        rpc.call("tc_create_room", ["player": player], timeout: 60) { [weak self] _ in
+            DispatchQueue.main.async { self?.tcBusy = false; self?.loadOnline() }
+        }
+    }
+
+    func tcJoinRoom(_ room: String) {
+        tcBusy = true
+        let player = boot?.activeAccount?.username ?? "Player"
+        rpc.call("tc_join_room", ["room": room, "player": player], timeout: 60) { [weak self] _ in
+            DispatchQueue.main.async { self?.tcBusy = false; self?.loadOnline() }
+        }
+    }
+
+    func tcLeave() {
+        tcBusy = true
+        rpc.call("tc_leave", timeout: 30) { [weak self] _ in
+            DispatchQueue.main.async { self?.tcBusy = false; self?.loadOnline() }
+        }
+    }
+
+    func loadServers() {
+        rpc.call("servers_list") { [weak self] result in
+            DispatchQueue.main.async {
+                guard let self = self else { return }
+                if case .success(let any) = result, let list = try? decodeJSON(any, [ServerEntry].self) {
+                    self.servers = list; self.changed()
+                }
+            }
+        }
+    }
+
+    func removeServer(_ id: String) {
+        rpc.call("servers_remove", ["id": id]) { [weak self] result in
+            DispatchQueue.main.async {
+                guard let self = self else { return }
+                if case .success(let any) = result, let list = try? decodeJSON(any, [ServerEntry].self) {
+                    self.servers = list; self.serversLoaded = true; self.changed()
+                }
+            }
+        }
+    }
+
+    func pingServers() {
+        rpc.call("servers_ping_all", timeout: 60) { [weak self] result in
+            DispatchQueue.main.async {
+                guard let self = self else { return }
+                if case .success(let any) = result, let list = try? decodeJSON(any, [ServerEntry].self) {
+                    self.servers = list; self.serversLoaded = true; self.changed()
+                }
             }
         }
     }
