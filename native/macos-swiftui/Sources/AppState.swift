@@ -3,7 +3,7 @@ import SwiftUI
 import Combine
 
 enum NavPage: String, CaseIterable {
-    case home, versions, install, mods, saves, packs, online, servers, diagnostics, accounts, settings, theme
+    case home, versions, install, mods, saves, packs, online, servers, diagnostics, frp, tune, community, update, tasks, about, accounts, settings, theme
     var title: String {
         switch self {
         case .home: return "首页"
@@ -15,6 +15,12 @@ enum NavPage: String, CaseIterable {
         case .online: return "联机"
         case .servers: return "服务器"
         case .diagnostics: return "诊断"
+        case .frp: return "穿透"
+        case .tune: return "调优"
+        case .community: return "社区"
+        case .update: return "更新"
+        case .tasks: return "任务"
+        case .about: return "关于"
         case .accounts: return "账号"
         case .settings: return "设置"
         case .theme: return "外观"
@@ -31,6 +37,12 @@ enum NavPage: String, CaseIterable {
         case .online: return "network"
         case .servers: return "server.rack"
         case .diagnostics: return "stethoscope"
+        case .frp: return "arrow.triangle.branch"
+        case .tune: return "slider.horizontal.3"
+        case .community: return "text.bubble"
+        case .update: return "arrow.triangle.2.circlepath"
+        case .tasks: return "list.bullet.rectangle"
+        case .about: return "info.circle"
         case .accounts: return "person.crop.circle"
         case .settings: return "gearshape"
         case .theme: return "paintpalette"
@@ -84,6 +96,14 @@ final class AppState: ObservableObject {
     @Published var serverName = ""
     @Published var serverAddress = ""
     @Published var serverPort = "25565"
+    @Published var frpStatus: FrpStatus?
+    @Published var frpConfig = FrpConfig()
+    @Published var tweaks: TweakPrefs?
+    @Published var memRec: MemRecommend?
+    @Published var updateInfo: UpdateInfo?
+    @Published var shareText = ""
+    @Published var mcbbsText = ""
+    @Published var tasks: [TaskInfo] = []
 
     private var rpc: RPCClient?
     private var timer: Timer?
@@ -317,6 +337,98 @@ final class AppState: ObservableObject {
                 if case .success(let any) = result, let d = any as? [String: Any], let p = d["path"] as? String {
                     self?.status = "日志已导出：\(p)"
                 }
+            }
+        }
+    }
+
+    func loadTasks() {
+        rpc?.call("tasks_list") { [weak self] result in
+            DispatchQueue.main.async {
+                if case .success(let any) = result, let list = try? decodeJSON(any, [TaskInfo].self) {
+                    self?.tasks = list
+                }
+            }
+        }
+    }
+
+    func cancelTask(_ id: String) {
+        rpc?.call("tasks_cancel", ["taskId": id]) { [weak self] _ in
+            DispatchQueue.main.async { self?.loadTasks() }
+        }
+    }
+
+    func loadFrp() {
+        rpc?.call("frp_status") { [weak self] result in
+            DispatchQueue.main.async {
+                if case .success(let any) = result { self?.frpStatus = try? decodeJSON(any, FrpStatus.self) }
+            }
+        }
+        rpc?.call("frp_config_get") { [weak self] result in
+            DispatchQueue.main.async {
+                if case .success(let any) = result, let c = try? decodeJSON(any, FrpConfig.self) {
+                    self?.frpConfig = c
+                }
+            }
+        }
+    }
+
+    func saveFrp() {
+        let c = frpConfig
+        rpc?.call("frp_config_save", ["config": [
+            "serverAddr": c.serverAddr, "serverPort": c.serverPort, "token": c.token,
+            "remotePort": c.remotePort, "localPort": c.localPort, "protocol": c.`protocol`
+        ]]) { [weak self] _ in
+            DispatchQueue.main.async { self?.loadFrp() }
+        }
+    }
+
+    func frpStart() { rpc?.call("frp_start") { [weak self] _ in DispatchQueue.main.async { self?.loadFrp() } } }
+    func frpStop() { rpc?.call("frp_stop") { [weak self] _ in DispatchQueue.main.async { self?.loadFrp() } } }
+
+    func loadTweaks() {
+        rpc?.call("tweaks_get") { [weak self] result in
+            DispatchQueue.main.async {
+                if case .success(let any) = result { self?.tweaks = try? decodeJSON(any, TweakPrefs.self) }
+            }
+        }
+        rpc?.call("memory_recommend", ["versionId": selectedVersion]) { [weak self] result in
+            DispatchQueue.main.async {
+                if case .success(let any) = result { self?.memRec = try? decodeJSON(any, MemRecommend.self) }
+            }
+        }
+    }
+
+    func setTweak(_ key: String, _ value: Any) {
+        rpc?.call("tweaks_set", ["patch": [key: value]]) { [weak self] result in
+            DispatchQueue.main.async {
+                if case .success(let any) = result { self?.tweaks = try? decodeJSON(any, TweakPrefs.self) }
+            }
+        }
+    }
+
+    func loadCommunity() {
+        rpc?.call("community_share_text", ["versionId": selectedVersion]) { [weak self] result in
+            DispatchQueue.main.async {
+                if case .success(let any) = result, let d = any as? [String: Any] { self?.shareText = d["text"] as? String ?? "" }
+            }
+        }
+        rpc?.call("community_mcbbs_template") { [weak self] result in
+            DispatchQueue.main.async {
+                if case .success(let any) = result, let d = any as? [String: Any] { self?.mcbbsText = d["text"] as? String ?? "" }
+            }
+        }
+    }
+
+    func copyText(_ text: String) {
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(text, forType: .string)
+        status = "已复制到剪贴板"
+    }
+
+    func checkUpdate() {
+        rpc?.call("update_check", timeout: 60) { [weak self] result in
+            DispatchQueue.main.async {
+                if case .success(let any) = result { self?.updateInfo = try? decodeJSON(any, UpdateInfo.self) }
             }
         }
     }

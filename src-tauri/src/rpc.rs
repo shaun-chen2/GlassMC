@@ -14,8 +14,9 @@ use serde_json::{json, Value};
 use crate::core;
 use crate::core::events::RpcSink;
 use crate::{
-    account, commands, config, diagnostics, game, install, java, javadl, launch, loader, manifest,
-    modpack, modrinth, mods_advanced, paths, saves, servers, terracotta, theme,
+    account, autoupdate, commands, community, config, diagnostics, game, install, java, javadl,
+    launch, loader, manifest, modpack, modrinth, mods_advanced, paths, saves, servers, terracotta,
+    theme, tweaks, update,
 };
 
 fn snapshot() -> Value {
@@ -139,6 +140,25 @@ fn method_list() -> Value {
         "modpack_list",
         "modpack_export",
         "modpack_import_start",
+        "frp_status",
+        "frp_config_get",
+        "frp_config_save",
+        "frp_start",
+        "frp_stop",
+        "frp_log",
+        "frp_download",
+        "tweaks_get",
+        "tweaks_set",
+        "memory_recommend",
+        "tweaks_assist_list",
+        "tweaks_fast_bench",
+        "community_share_export",
+        "community_share_text",
+        "community_mcbbs_template",
+        "community_mcbbs_set",
+        "update_check",
+        "autoupdate_config",
+        "autoupdate_status",
         "diagnostics_crash",
         "diagnostics_cleanup_scan",
         "diagnostics_logs_export",
@@ -511,6 +531,60 @@ fn dispatch(method: &str, params: &Value) -> Result<Value, (i64, String)> {
             Ok(json!({"path": out}))
         }
         "modpack_import_start" => start_modpack_import(params),
+        "frp_status" => serde_json::to_value(servers::frp_status()).map_err(|e| bad(e.to_string())),
+        "frp_config_get" => {
+            serde_json::to_value(servers::frp_config_get()).map_err(|e| bad(e.to_string()))
+        }
+        "frp_config_save" => {
+            let cfg: servers::FrpConfig =
+                serde_json::from_value(p("config")).map_err(|e| bad(e.to_string()))?;
+            serde_json::to_value(servers::frp_config_save(cfg).map_err(bad)?)
+                .map_err(|e| bad(e.to_string()))
+        }
+        "frp_start" => Ok(json!({"pid": servers::frp_start().map_err(bad)?})),
+        "frp_stop" => Ok(json!({"stopped": servers::frp_stop().map_err(bad)?})),
+        "frp_log" => Ok(json!({"log": servers::frp_log()})),
+        "frp_download" => core::boot::runtime()
+            .block_on(servers::frp_download())
+            .map(|p| json!({"path": p}))
+            .map_err(bad),
+        "tweaks_get" => {
+            serde_json::to_value(tweaks::tweak_prefs_get()).map_err(|e| bad(e.to_string()))
+        }
+        "tweaks_set" => serde_json::to_value(tweaks::tweak_prefs_set(p("patch")).map_err(bad)?)
+            .map_err(|e| bad(e.to_string())),
+        "memory_recommend" => {
+            serde_json::to_value(tweaks::memory_recommend(s("versionId")).map_err(bad)?)
+                .map_err(|e| bad(e.to_string()))
+        }
+        "tweaks_assist_list" => {
+            serde_json::to_value(tweaks::assist_packs_list()).map_err(|e| bad(e.to_string()))
+        }
+        "tweaks_fast_bench" => {
+            serde_json::to_value(tweaks::fast_core_bench()).map_err(|e| bad(e.to_string()))
+        }
+        "community_share_export" => {
+            serde_json::to_value(community::share_export(s("versionId")).map_err(bad)?)
+                .map_err(|e| bad(e.to_string()))
+        }
+        "community_share_text" => {
+            Ok(json!({"text": community::share_text(s("versionId")).map_err(bad)?}))
+        }
+        "community_mcbbs_template" => Ok(json!({"text": community::mcbbs_template_get()})),
+        "community_mcbbs_set" => {
+            community::mcbbs_template_set(s("template")).map_err(bad)?;
+            Ok(json!({"ok": true}))
+        }
+        "update_check" => core::boot::runtime()
+            .block_on(update::check())
+            .map_err(bad)
+            .and_then(|v| serde_json::to_value(v).map_err(|e| bad(e.to_string()))),
+        "autoupdate_config" => {
+            serde_json::to_value(autoupdate::auto_config_get()).map_err(|e| bad(e.to_string()))
+        }
+        "autoupdate_status" => {
+            serde_json::to_value(autoupdate::auto_status()).map_err(|e| bad(e.to_string()))
+        }
         "diagnostics_crash" => serde_json::to_value(diagnostics::crash_explain(s("versionId")))
             .map_err(|e| bad(e.to_string())),
         "diagnostics_cleanup_scan" => {

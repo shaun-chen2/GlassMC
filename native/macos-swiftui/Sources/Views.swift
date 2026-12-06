@@ -168,6 +168,12 @@ struct RootView: View {
                     case .online: OnlineView(app: app)
                     case .servers: ServersView(app: app)
                     case .diagnostics: DiagnosticsView(app: app)
+                    case .frp: FrpView(app: app)
+                    case .tune: TuneView(app: app)
+                    case .community: CommunityView(app: app)
+                    case .update: UpdateView(app: app)
+                    case .tasks: TasksView(app: app)
+                    case .about: AboutView(app: app)
                     case .accounts: AccountsView(app: app)
                     case .settings: SettingsView(app: app)
                     case .theme: ThemeView(app: app)
@@ -1207,5 +1213,190 @@ struct ServersView: View {
             }
         }
         .onAppear { app.loadServers() }
+    }
+}
+
+
+// MARK: - FRP 穿透
+
+struct FrpView: View {
+    @ObservedObject var app: AppState
+
+    var body: some View {
+        GlassCard(app: app) {
+            VStack(alignment: .leading, spacing: 6) {
+                HStack {
+                    Text("FRP 穿透").font(.system(size: 18, weight: .bold, design: .rounded)).foregroundStyle(app.textColor)
+                    Text(app.frpStatus?.running == true ? "运行中" : "未运行")
+                        .font(.system(size: 10.5)).foregroundStyle(app.dimText)
+                    Spacer()
+                    Button("保存") { app.saveFrp() }.buttonStyle(.borderless).font(.system(size: 10.5)).foregroundStyle(app.accent)
+                    Button("启动") { app.frpStart() }.buttonStyle(.borderless).font(.system(size: 10.5)).foregroundStyle(app.accent)
+                    Button("停止") { app.frpStop() }.buttonStyle(.borderless).font(.system(size: 10.5)).foregroundStyle(.red)
+                }
+                HStack(spacing: 6) {
+                    TextField("服务器地址", text: Binding(get: { app.frpConfig.serverAddr }, set: { app.frpConfig.serverAddr = $0 }))
+                        .textFieldStyle(.plain).font(.system(size: 10.5)).foregroundStyle(app.textColor).frame(width: 170)
+                    TextField("Token", text: Binding(get: { app.frpConfig.token }, set: { app.frpConfig.token = $0 }))
+                        .textFieldStyle(.plain).font(.system(size: 10.5)).foregroundStyle(app.textColor).frame(width: 140)
+                }
+                HStack(spacing: 6) {
+                    TextField("远端端口", value: Binding(get: { app.frpConfig.remotePort }, set: { app.frpConfig.remotePort = $0 }), format: .number)
+                        .textFieldStyle(.plain).font(.system(size: 10.5)).foregroundStyle(app.dimText).frame(width: 80)
+                    TextField("本地端口", value: Binding(get: { app.frpConfig.localPort }, set: { app.frpConfig.localPort = $0 }), format: .number)
+                        .textFieldStyle(.plain).font(.system(size: 10.5)).foregroundStyle(app.dimText).frame(width: 80)
+                    if let p = app.frpStatus?.pid, app.frpStatus?.running == true {
+                        Text("PID \(p)").font(.system(size: 9.5)).foregroundStyle(app.dimText)
+                    }
+                }
+            }
+        }
+        .onAppear { app.loadFrp() }
+    }
+}
+
+// MARK: - 调优
+
+struct TuneView: View {
+    @ObservedObject var app: AppState
+
+    var body: some View {
+        GlassCard(app: app) {
+            VStack(alignment: .leading, spacing: 7) {
+                Text("调优").font(.system(size: 18, weight: .bold, design: .rounded)).foregroundStyle(app.textColor)
+                if let m = app.memRec {
+                    Text("推荐内存 \(m.recommendedGb) GB · \(m.reason)（系统 \(m.systemGb) GB / \(m.modCount) 模组）")
+                        .font(.system(size: 10)).foregroundStyle(app.dimText)
+                }
+                Toggle("低内存模式", isOn: Binding(get: { app.tweaks?.lowMemory ?? false }, set: { app.setTweak("lowMemory", $0) }))
+                    .font(.system(size: 11)).foregroundStyle(app.textColor)
+                Toggle("智能 GC", isOn: Binding(get: { app.tweaks?.smartGc ?? false }, set: { app.setTweak("smartGc", $0) }))
+                    .font(.system(size: 11)).foregroundStyle(app.textColor)
+                Toggle("触控模式", isOn: Binding(get: { app.tweaks?.touchMode ?? false }, set: { app.setTweak("touchMode", $0) }))
+                    .font(.system(size: 11)).foregroundStyle(app.textColor)
+                if let t = app.tweaks, !t.prelaunchScript.isEmpty {
+                    Text(t.prelaunchScript).font(.system(size: 9, design: .monospaced)).foregroundStyle(app.dimText).lineLimit(4)
+                }
+            }
+        }
+        .onAppear { app.loadTweaks() }
+    }
+}
+
+// MARK: - 社区分享
+
+struct CommunityView: View {
+    @ObservedObject var app: AppState
+
+    var body: some View {
+        GlassCard(app: app) {
+            VStack(alignment: .leading, spacing: 5) {
+                HStack {
+                    Text("社区分享").font(.system(size: 18, weight: .bold, design: .rounded)).foregroundStyle(app.textColor)
+                    Spacer()
+                    Button("复制分享文案") { app.copyText(app.shareText) }
+                        .buttonStyle(.borderless).font(.system(size: 10.5)).foregroundStyle(app.accent)
+                }
+                Text(app.shareText.isEmpty ? "选择版本后生成分享文案。" : app.shareText)
+                    .font(.system(size: 10.5, design: .monospaced)).foregroundStyle(app.textColor)
+                    .textSelection(.enabled)
+                    .lineLimit(8)
+            }
+        }
+        .onAppear { app.loadCommunity() }
+    }
+}
+
+// MARK: - 更新
+
+struct UpdateView: View {
+    @ObservedObject var app: AppState
+
+    var body: some View {
+        GlassCard(app: app) {
+            VStack(alignment: .leading, spacing: 6) {
+                HStack {
+                    Text("更新").font(.system(size: 18, weight: .bold, design: .rounded)).foregroundStyle(app.textColor)
+                    Spacer()
+                    Button("检查更新") { app.checkUpdate() }
+                        .buttonStyle(.borderless).font(.system(size: 10.5)).foregroundStyle(app.accent)
+                }
+                if let u = app.updateInfo {
+                    Text("当前 \(u.current) → 最新 \(u.latest)").font(.system(size: 11)).foregroundStyle(app.textColor)
+                    Text(u.hasUpdate ? "发现新版本 \(u.assetName)" : "已是最新版本")
+                        .font(.system(size: 10.5)).foregroundStyle(app.dimText)
+                    if !u.notes.isEmpty {
+                        Text(u.notes).font(.system(size: 9.5)).foregroundStyle(app.dimText).lineLimit(10)
+                    }
+                } else {
+                    Text("尚未检查。").font(.system(size: 10.5)).foregroundStyle(app.dimText)
+                }
+            }
+        }
+        .onAppear { app.checkUpdate() }
+    }
+}
+
+
+// MARK: - 任务
+
+struct TasksView: View {
+    @ObservedObject var app: AppState
+
+    var body: some View {
+        GlassCard(app: app) {
+            HStack {
+                Text("任务").font(.system(size: 18, weight: .bold, design: .rounded)).foregroundStyle(app.textColor)
+                Spacer()
+                Button("刷新") { app.loadTasks() }
+                    .buttonStyle(.borderless).font(.system(size: 11)).foregroundStyle(app.accent)
+            }
+        }
+        GlassCard(app: app) {
+            VStack(alignment: .leading, spacing: 5) {
+                if app.tasks.isEmpty {
+                    Text("没有任务记录。").font(.system(size: 11)).foregroundStyle(app.dimText)
+                } else {
+                    ForEach(app.tasks) { t in
+                        HStack(spacing: 8) {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(t.label.isEmpty ? t.method : t.label).font(.system(size: 11)).foregroundStyle(app.textColor)
+                                Text("\(t.status) · \(Int(t.frac * 100))% · \(t.done)/\(t.total)")
+                                    .font(.system(size: 9.5, design: .monospaced)).foregroundStyle(app.dimText)
+                            }
+                            Spacer()
+                            if t.status == "running" {
+                                Button("取消") { app.cancelTask(t.taskId) }
+                                    .buttonStyle(.borderless).font(.system(size: 10)).foregroundStyle(.red)
+                            }
+                        }
+                        Divider().opacity(0.35)
+                    }
+                }
+            }
+        }
+        .onAppear { app.loadTasks() }
+    }
+}
+
+// MARK: - 关于
+
+struct AboutView: View {
+    @ObservedObject var app: AppState
+
+    private var version: String {
+        Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.5.0"
+    }
+
+    var body: some View {
+        GlassCard(app: app) {
+            VStack(alignment: .leading, spacing: 6) {
+                Text("GlassMC").font(.system(size: 22, weight: .bold, design: .rounded)).foregroundStyle(app.textColor)
+                Text("版本 \(version)").font(.system(size: 10.5)).foregroundStyle(app.dimText)
+                Text("macOS 原生液态玻璃 Minecraft 启动器").font(.system(size: 10.5)).foregroundStyle(app.dimText)
+                Text("共享 Rust 核心 · SwiftUI / AppKit / WinUI 3 / GTK4").font(.system(size: 9.5)).foregroundStyle(app.dimText)
+                Text("MIT License").font(.system(size: 9.5)).foregroundStyle(app.dimText)
+            }
+        }
     }
 }

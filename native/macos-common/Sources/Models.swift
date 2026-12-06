@@ -81,6 +81,62 @@ struct ServerEntry: Decodable, Identifiable {
     var updatedAt: Int64 = 0
 }
 
+struct TaskInfo: Decodable, Identifiable {
+    var id: String { taskId }
+    var taskId: String = ""
+    var method: String = ""
+    var status: String = ""
+    var label: String = ""
+    var frac: Double = 0
+    var done: UInt64 = 0
+    var total: UInt64 = 0
+    var error: String = ""
+}
+
+struct FrpStatus: Decodable {
+    var running: Bool = false
+    var pid: Int? = nil
+    var binaryInstalled: Bool = false
+    var configExists: Bool = false
+    var logExists: Bool = false
+    var binaryPath: String = ""
+}
+
+struct FrpConfig: Decodable {
+    var serverAddr: String = ""
+    var serverPort: Int = 7000
+    var token: String = ""
+    var remotePort: Int = 25565
+    var localPort: Int = 25565
+    var `protocol`: String = "tcp"
+}
+
+struct TweakPrefs: Decodable {
+    var touchMode: Bool = false
+    var virtualKeys: Bool = false
+    var lowMemory: Bool = false
+    var smartGc: Bool = false
+    var prelaunchScript: String = ""
+}
+
+struct MemRecommend: Decodable {
+    var recommendedGb: Int = 0
+    var reason: String = ""
+    var modCount: Int = 0
+    var systemGb: Int = 0
+}
+
+struct UpdateInfo: Decodable {
+    var current: String = ""
+    var latest: String = ""
+    var hasUpdate: Bool = false
+    var assetName: String = ""
+    var assetUrl: String = ""
+    var size: UInt64 = 0
+    var pageUrl: String = ""
+    var notes: String = ""
+}
+
 struct CrashExplain: Decodable {
     var title: String = ""
     var reason: String = ""
