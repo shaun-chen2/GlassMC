@@ -167,7 +167,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
             navStack.topAnchor.constraint(equalTo: brand.bottomAnchor, constant: 22),
         ])
 
-        let items: [(String, String)] = [("首页", "house"), ("版本", "cube.box"), ("安装", "arrow.down.circle"), ("模组", "puzzlepiece.extension"), ("存档", "archivebox"), ("整合包", "shippingbox"), ("联机", "network"), ("服务器", "server.rack"), ("诊断", "stethoscope"), ("账号", "person.crop.circle"), ("设置", "gearshape"), ("外观", "paintpalette")]
+        let items: [(String, String)] = [("首页", "house"), ("版本", "cube.box"), ("安装", "arrow.down.circle"), ("模组", "puzzlepiece.extension"), ("存档", "archivebox"), ("整合包", "shippingbox"), ("联机", "network"), ("服务器", "server.rack"), ("诊断", "stethoscope"), ("穿透", "arrow.triangle.branch"), ("调优", "slider.horizontal.3"), ("社区", "text.bubble"), ("更新", "arrow.triangle.2.circlepath"), ("任务", "list.bullet.rectangle"), ("关于", "info.circle"), ("账号", "person.crop.circle"), ("设置", "gearshape"), ("外观", "paintpalette")]
         for (i, item) in items.enumerated() {
             let b = NSButton(title: item.0, target: self, action: #selector(navClicked(_:)))
             b.tag = i
@@ -257,7 +257,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
         guard let window = window else { return }
         window.backgroundColor = store.shellColor
         window.contentView?.layer?.backgroundColor = store.shellColor.cgColor
-        titleLabel.stringValue = ["首页", "版本", "安装", "模组", "存档", "整合包", "联机", "服务器", "诊断", "账号", "设置", "外观"][store.page]
+        titleLabel.stringValue = ["首页", "版本", "安装", "模组", "存档", "整合包", "联机", "服务器", "诊断", "穿透", "调优", "社区", "更新", "任务", "关于", "账号", "设置", "外观"][store.page]
         titleLabel.textColor = store.textColor
         statusLabel.stringValue = store.status
         statusLabel.textColor = store.dimColor
@@ -323,8 +323,14 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
         case 6: return onlinePage()
         case 7: return serversPage()
         case 8: return diagnosticsPage()
-        case 9: return accountsPage()
-        case 10: return settingsPage()
+        case 9: return frpPage()
+        case 10: return tunePage()
+        case 11: return communityPage()
+        case 12: return updatePage()
+        case 13: return tasksPage()
+        case 14: return aboutPage()
+        case 15: return accountsPage()
+        case 16: return settingsPage()
         default: return themePage()
         }
     }
@@ -1120,6 +1126,190 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
     }
     @objc private func refreshDiagnostics() { store.loadDiagnostics() }
     @objc private func exportLogsAction() { store.exportLogs() }
+
+    private func frpPage() -> NSView {
+        let stack = NSStackView()
+        stack.orientation = .vertical
+        stack.alignment = .leading
+        stack.spacing = 10
+        let head = NSStackView()
+        head.orientation = .horizontal
+        head.spacing = 8
+        head.addArrangedSubview(label("FRP 穿透", size: 18, weight: .semibold, color: store.textColor))
+        head.addArrangedSubview(label(store.frpStatus?.running == true ? "运行中" : "未运行", size: 10, color: store.dimColor))
+        addFull(card(head), to: stack)
+        let cfg = NSStackView()
+        cfg.orientation = .vertical
+        cfg.alignment = .leading
+        cfg.spacing = 5
+        let addr = NSTextField(string: store.frpConfig.serverAddr)
+        addr.placeholderString = "服务器地址"
+        addr.translatesAutoresizingMaskIntoConstraints = false
+        addr.widthAnchor.constraint(equalToConstant: 260).isActive = true
+        addr.target = self; addr.action = #selector(frpAddrChanged(_:))
+        cfg.addArrangedSubview(addr)
+        let token = NSTextField(string: store.frpConfig.token)
+        token.placeholderString = "Token"
+        token.translatesAutoresizingMaskIntoConstraints = false
+        token.widthAnchor.constraint(equalToConstant: 260).isActive = true
+        token.target = self; token.action = #selector(frpTokenChanged(_:))
+        cfg.addArrangedSubview(token)
+        let row = NSStackView()
+        row.orientation = .horizontal
+        row.spacing = 6
+        let save = NSButton(title: "保存", target: self, action: #selector(saveFrpAction(_:)))
+        save.bezelStyle = .rounded
+        row.addArrangedSubview(save)
+        let start = NSButton(title: "启动", target: self, action: #selector(startFrpAction))
+        start.bezelStyle = .rounded
+        row.addArrangedSubview(start)
+        let stop = NSButton(title: "停止", target: self, action: #selector(stopFrpAction))
+        stop.bezelStyle = .rounded
+        row.addArrangedSubview(stop)
+        cfg.addArrangedSubview(row)
+        addFull(card(cfg), to: stack)
+        if !store.extraLoaded { store.loadExtras() }
+        return stack
+    }
+
+    private func tunePage() -> NSView {
+        let stack = NSStackView()
+        stack.orientation = .vertical
+        stack.alignment = .leading
+        stack.spacing = 8
+        stack.addArrangedSubview(label("调优", size: 18, weight: .semibold, color: store.textColor))
+        if let m = store.memRec {
+            stack.addArrangedSubview(label("推荐内存 \(m.recommendedGb) GB · \(m.reason)", size: 10, color: store.dimColor))
+        }
+        let low = NSButton(checkboxWithTitle: "低内存模式", target: self, action: #selector(tweakToggle(_:)))
+        low.state = store.tweaks?.lowMemory == true ? .on : .off
+        low.tag = 0
+        stack.addArrangedSubview(low)
+        let gc = NSButton(checkboxWithTitle: "智能 GC", target: self, action: #selector(tweakToggle(_:)))
+        gc.state = store.tweaks?.smartGc == true ? .on : .off
+        gc.tag = 1
+        stack.addArrangedSubview(gc)
+        let touch = NSButton(checkboxWithTitle: "触控模式", target: self, action: #selector(tweakToggle(_:)))
+        touch.state = store.tweaks?.touchMode == true ? .on : .off
+        touch.tag = 2
+        stack.addArrangedSubview(touch)
+        if !store.extraLoaded { store.loadExtras() }
+        return stack
+    }
+
+    private func communityPage() -> NSView {
+        let stack = NSStackView()
+        stack.orientation = .vertical
+        stack.alignment = .leading
+        stack.spacing = 8
+        let head = NSStackView()
+        head.orientation = .horizontal
+        head.spacing = 8
+        head.addArrangedSubview(label("社区分享", size: 18, weight: .semibold, color: store.textColor))
+        let copy = NSButton(title: "复制分享文案", target: self, action: #selector(copyShareAction))
+        copy.bezelStyle = .rounded
+        head.addArrangedSubview(copy)
+        addFull(card(head), to: stack)
+        let text = NSTextView()
+        text.string = store.shareText.isEmpty ? "选择版本后生成分享文案。" : store.shareText
+        text.isEditable = false
+        text.drawsBackground = false
+        text.textColor = store.textColor
+        text.font = .monospacedSystemFont(ofSize: 10, weight: .regular)
+        let scroll = NSScrollView()
+        scroll.documentView = text
+        scroll.hasVerticalScroller = true
+        scroll.translatesAutoresizingMaskIntoConstraints = false
+        scroll.heightAnchor.constraint(equalToConstant: 220).isActive = true
+        addFull(card(scroll), to: stack)
+        if !store.extraLoaded { store.loadExtras() }
+        return stack
+    }
+
+    private func updatePage() -> NSView {
+        let stack = NSStackView()
+        stack.orientation = .vertical
+        stack.alignment = .leading
+        stack.spacing = 8
+        let head = NSStackView()
+        head.orientation = .horizontal
+        head.spacing = 8
+        head.addArrangedSubview(label("更新", size: 18, weight: .semibold, color: store.textColor))
+        let check = NSButton(title: "检查更新", target: self, action: #selector(checkUpdateAction))
+        check.bezelStyle = .rounded
+        head.addArrangedSubview(check)
+        addFull(card(head), to: stack)
+        if let u = store.updateInfo {
+            stack.addArrangedSubview(label("当前 \(u.current) → 最新 \(u.latest)", size: 11, color: store.textColor))
+            stack.addArrangedSubview(label(u.hasUpdate ? "发现新版本 \(u.assetName)" : "已是最新版本", size: 10, color: store.dimColor))
+        } else {
+            stack.addArrangedSubview(label("尚未检查。", size: 10, color: store.dimColor))
+        }
+        if !store.extraLoaded { store.loadExtras() }
+        return stack
+    }
+
+    private func tasksPage() -> NSView {
+        let stack = NSStackView()
+        stack.orientation = .vertical
+        stack.alignment = .leading
+        stack.spacing = 6
+        stack.addArrangedSubview(label("任务", size: 18, weight: .semibold, color: store.textColor))
+        if store.tasks.isEmpty {
+            stack.addArrangedSubview(label("没有任务记录。", size: 10, color: store.dimColor))
+        } else {
+            for t in store.tasks {
+                let row = NSStackView()
+                row.orientation = .horizontal
+                row.spacing = 8
+                row.addArrangedSubview(label(t.label.isEmpty ? t.method : t.label, size: 10, color: store.textColor))
+                row.addArrangedSubview(label("\(t.status) · \(Int(t.frac * 100))%", size: 9, color: store.dimColor))
+                if t.status == "running" {
+                    let cancel = NSButton(title: "取消", target: self, action: #selector(cancelTaskAction(_:)))
+                    cancel.bezelStyle = .rounded
+                    cancel.toolTip = t.taskId
+                    row.addArrangedSubview(cancel)
+                }
+                stack.addArrangedSubview(row)
+            }
+        }
+        if !store.extraLoaded { store.loadExtras() }
+        return stack
+    }
+
+    private func aboutPage() -> NSView {
+        let stack = NSStackView()
+        stack.orientation = .vertical
+        stack.alignment = .leading
+        stack.spacing = 5
+        stack.addArrangedSubview(label("GlassMC", size: 22, weight: .bold, color: store.textColor))
+        let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.5.0"
+        stack.addArrangedSubview(label("版本 \(version)", size: 10, color: store.dimColor))
+        stack.addArrangedSubview(label("macOS 原生液态玻璃 Minecraft 启动器", size: 10, color: store.dimColor))
+        stack.addArrangedSubview(label("共享 Rust 核心 · SwiftUI / AppKit / WinUI 3 / GTK4", size: 9, color: store.dimColor))
+        return stack
+    }
+
+    @objc private func frpAddrChanged(_ sender: NSTextField) { store.frpConfig.serverAddr = sender.stringValue }
+    @objc private func frpTokenChanged(_ sender: NSTextField) { store.frpConfig.token = sender.stringValue }
+    @objc private func saveFrpAction(_ sender: NSButton) { store.saveFrp() }
+    @objc private func startFrpAction() { store.frpStart() }
+    @objc private func stopFrpAction() { store.frpStop() }
+    @objc private func tweakToggle(_ sender: NSButton) {
+        let keys = ["lowMemory", "smartGc", "touchMode"]
+        guard sender.tag >= 0, sender.tag < keys.count else { return }
+        store.setTweak(keys[sender.tag], sender.state == .on)
+    }
+    @objc private func copyShareAction() {
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(store.shareText, forType: .string)
+        store.status = "已复制到剪贴板"
+    }
+    @objc private func checkUpdateAction() { store.checkUpdate() }
+    @objc private func cancelTaskAction(_ sender: NSButton) {
+        guard let id = sender.toolTip else { return }
+        store.cancelTask(id)
+    }
 
     private func accountsPage() -> NSView {
         let stack = NSStackView()

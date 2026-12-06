@@ -58,6 +58,14 @@ public sealed partial class MainWindow : Window
     private bool _onlineLoaded;
     private bool _diagLoaded;
     private bool _serversLoaded;
+    private FrpStatus? _frp;
+    private FrpConfig _frpCfg = new();
+    private TweakPrefs? _tweaks;
+    private MemRecommend? _mem;
+    private UpdateInfo? _update;
+    private string _share = "";
+    private List<TaskInfo> _tasks = new();
+    private bool _extrasLoaded;
 
     private SolidColorBrush CardBrush => new(WithAlpha(ParseColor(_activeTheme.Colors?.Card ?? "#FFFFFF"), _activeTheme.Alpha?.Card ?? 0.062));
     private SolidColorBrush BorderBrush => new(WithAlpha(ParseColor(_activeTheme.Colors?.Border ?? "#88B4DC"), _activeTheme.Alpha?.Border ?? 0.17));
@@ -145,6 +153,12 @@ public sealed partial class MainWindow : Window
             case "online": RenderOnline(); break;
             case "servers": RenderServers(); break;
             case "diagnostics": RenderDiagnostics(); break;
+            case "frp": RenderFrp(); break;
+            case "tune": RenderTune(); break;
+            case "community": RenderCommunity(); break;
+            case "update": RenderUpdate(); break;
+            case "tasks": RenderTasks(); break;
+            case "about": RenderAbout(); break;
             case "accounts": RenderAccounts(); break;
             case "settings": RenderSettings(); break;
             case "theme": RenderTheme(); break;
@@ -986,6 +1000,186 @@ public sealed partial class MainWindow : Window
             RenderPage();
         }
         catch (Exception ex) { _installLabel = "日志导出失败：" + ex.Message; RenderPage(); }
+    }
+
+    private void RenderFrp()
+    {
+        var head = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
+        head.Children.Add(Text("FRP 穿透", 18, true));
+        head.Children.Add(Text(_frp?.Running == true ? "运行中" : "未运行", 10, false, DimBrush));
+        var save = new Button { Content = "保存" };
+        save.Click += async (_, _) => await SaveFrpAsync();
+        head.Children.Add(save);
+        var start = new Button { Content = "启动" };
+        start.Click += async (_, _) => await FrpActionAsync("frp_start");
+        head.Children.Add(start);
+        var stop = new Button { Content = "停止" };
+        stop.Click += async (_, _) => await FrpActionAsync("frp_stop");
+        head.Children.Add(stop);
+        PageHost.Children.Add(Card(head));
+
+        var box = new StackPanel { Spacing = 4 };
+        var addr = new TextBox { PlaceholderText = "服务器地址", Text = _frpCfg.ServerAddr, Width = 300 };
+        addr.TextChanged += (_, _) => _frpCfg.ServerAddr = addr.Text;
+        box.Children.Add(addr);
+        var token = new TextBox { PlaceholderText = "Token", Text = _frpCfg.Token, Width = 300 };
+        token.TextChanged += (_, _) => _frpCfg.Token = token.Text;
+        box.Children.Add(token);
+        PageHost.Children.Add(Card(box));
+        if (!_extrasLoaded) _ = LoadExtrasAsync();
+    }
+
+    private void RenderTune()
+    {
+        var box = new StackPanel { Spacing = 6 };
+        box.Children.Add(Text("调优", 18, true));
+        if (_mem != null) box.Children.Add(Text($"推荐内存 {_mem.RecommendedGb} GB · {_mem.Reason}", 10, false, DimBrush));
+        var low = new CheckBox { Content = "低内存模式", IsChecked = _tweaks?.LowMemory == true };
+        low.Click += async (_, _) => await SetTweakAsync("lowMemory", low.IsChecked == true);
+        box.Children.Add(low);
+        var gc = new CheckBox { Content = "智能 GC", IsChecked = _tweaks?.SmartGc == true };
+        gc.Click += async (_, _) => await SetTweakAsync("smartGc", gc.IsChecked == true);
+        box.Children.Add(gc);
+        var touch = new CheckBox { Content = "触控模式", IsChecked = _tweaks?.TouchMode == true };
+        touch.Click += async (_, _) => await SetTweakAsync("touchMode", touch.IsChecked == true);
+        box.Children.Add(touch);
+        PageHost.Children.Add(Card(box));
+        if (!_extrasLoaded) _ = LoadExtrasAsync();
+    }
+
+    private void RenderCommunity()
+    {
+        var head = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
+        head.Children.Add(Text("社区分享", 18, true));
+        var copy = new Button { Content = "复制分享文案" };
+        copy.Click += (_, _) => CopyText(_share);
+        head.Children.Add(copy);
+        PageHost.Children.Add(Card(head));
+        var text = new TextBlock { Text = string.IsNullOrEmpty(_share) ? "选择版本后生成分享文案。" : _share, TextWrapping = TextWrapping.Wrap, FontFamily = new FontFamily("Consolas") };
+        PageHost.Children.Add(Card(text));
+        if (!_extrasLoaded) _ = LoadExtrasAsync();
+    }
+
+    private void RenderUpdate()
+    {
+        var head = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
+        head.Children.Add(Text("更新", 18, true));
+        var check = new Button { Content = "检查更新" };
+        check.Click += async (_, _) => await CheckUpdateAsync();
+        head.Children.Add(check);
+        PageHost.Children.Add(Card(head));
+        var box = new StackPanel { Spacing = 3 };
+        if (_update != null)
+        {
+            box.Children.Add(Text($"当前 {_update.Current} → 最新 {_update.Latest}", 11, true));
+            box.Children.Add(Text(_update.HasUpdate ? $"发现新版本 {_update.AssetName}" : "已是最新版本", 10, false, DimBrush));
+            if (!string.IsNullOrEmpty(_update.Notes)) box.Children.Add(Text(_update.Notes, 9.5, false, DimBrush));
+        }
+        else box.Children.Add(Text("尚未检查。", 10, false, DimBrush));
+        PageHost.Children.Add(Card(box));
+        if (!_extrasLoaded) _ = LoadExtrasAsync();
+    }
+
+    private void RenderTasks()
+    {
+        PageHost.Children.Add(Card(Text("任务", 18, true)));
+        var list = new StackPanel { Spacing = 4 };
+        if (_tasks.Count == 0) list.Children.Add(Text("没有任务记录。", 10, false, DimBrush));
+        foreach (var t in _tasks)
+        {
+            var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
+            row.Children.Add(Text(string.IsNullOrEmpty(t.Label) ? t.Method : t.Label, 10, true));
+            row.Children.Add(Text($"{t.Status} · {(int)(t.Frac * 100)}%", 9, false, DimBrush));
+            if (t.Status == "running")
+            {
+                var cancel = new Button { Content = "取消", Tag = t.TaskId };
+                cancel.Click += async (_, _) => await CancelTaskAsync(t.TaskId);
+                row.Children.Add(cancel);
+            }
+            list.Children.Add(row);
+        }
+        PageHost.Children.Add(Card(list));
+        if (!_extrasLoaded) _ = LoadExtrasAsync();
+    }
+
+    private void RenderAbout()
+    {
+        var box = new StackPanel { Spacing = 4 };
+        box.Children.Add(Text("GlassMC", 22, true));
+        box.Children.Add(Text("版本 1.5.0", 10, false, DimBrush));
+        box.Children.Add(Text("macOS 原生液态玻璃 Minecraft 启动器", 10, false, DimBrush));
+        box.Children.Add(Text("共享 Rust 核心 · SwiftUI / AppKit / WinUI 3 / GTK4", 9, false, DimBrush));
+        PageHost.Children.Add(Card(box));
+    }
+
+    private async Task LoadExtrasAsync()
+    {
+        if (_extrasLoaded) return;
+        _extrasLoaded = true;
+        try
+        {
+            _frp = await _rpc.CallAsync<FrpStatus>("frp_status");
+            _frpCfg = await _rpc.CallAsync<FrpConfig>("frp_config_get");
+            _tweaks = await _rpc.CallAsync<TweakPrefs>("tweaks_get");
+            _mem = await _rpc.CallAsync<MemRecommend>("memory_recommend", new Dictionary<string, object> { ["versionId"] = _selectedVersion });
+            var share = await _rpc.CallAsync("community_share_text", new Dictionary<string, object> { ["versionId"] = _selectedVersion });
+            if (share.TryGetProperty("text", out var st)) _share = st.GetString() ?? "";
+            _update = await _rpc.CallAsync<UpdateInfo>("update_check", null, 60000);
+            _tasks = await _rpc.CallAsync<List<TaskInfo>>("tasks_list");
+        }
+        catch { }
+        RenderPage();
+    }
+
+    private async Task SaveFrpAsync()
+    {
+        try
+        {
+            await _rpc.CallAsync("frp_config_save", new Dictionary<string, object> { ["config"] = new Dictionary<string, object>
+            {
+                ["serverAddr"] = _frpCfg.ServerAddr, ["serverPort"] = _frpCfg.ServerPort, ["token"] = _frpCfg.Token,
+                ["remotePort"] = _frpCfg.RemotePort, ["localPort"] = _frpCfg.LocalPort, ["protocol"] = _frpCfg.Protocol
+            }});
+        }
+        catch { }
+    }
+
+    private async Task FrpActionAsync(string method)
+    {
+        try { await _rpc.CallAsync(method); } catch { }
+        _frp = await _rpc.CallAsync<FrpStatus>("frp_status");
+        RenderPage();
+    }
+
+    private async Task SetTweakAsync(string key, bool value)
+    {
+        try
+        {
+            var patch = new Dictionary<string, object> { [key] = value };
+            _tweaks = await _rpc.CallAsync<TweakPrefs>("tweaks_set", new Dictionary<string, object> { ["patch"] = patch });
+        }
+        catch { }
+        RenderPage();
+    }
+
+    private async Task CancelTaskAsync(string id)
+    {
+        try { await _rpc.CallAsync("tasks_cancel", new Dictionary<string, object> { ["taskId"] = id }); } catch { }
+        _tasks = await _rpc.CallAsync<List<TaskInfo>>("tasks_list");
+        RenderPage();
+    }
+
+    private async Task CheckUpdateAsync()
+    {
+        try { _update = await _rpc.CallAsync<UpdateInfo>("update_check", null, 60000); } catch { }
+        RenderPage();
+    }
+
+    private void CopyText(string text)
+    {
+        var dp = new Windows.ApplicationModel.DataTransfer.DataPackage();
+        dp.SetText(text);
+        Windows.ApplicationModel.DataTransfer.Clipboard.SetContent(dp);
     }
 
     private void RenderAccounts()

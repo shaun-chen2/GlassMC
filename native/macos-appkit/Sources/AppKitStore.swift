@@ -56,6 +56,14 @@ final class AppKitStore {
     var onlineLoaded = false
     var serversLoaded = false
     var diagLoaded = false
+    var frpStatus: FrpStatus?
+    var frpConfig = FrpConfig()
+    var tweaks: TweakPrefs?
+    var memRec: MemRecommend?
+    var updateInfo: UpdateInfo?
+    var shareText = ""
+    var tasks: [TaskInfo] = []
+    var extraLoaded = false
 
     var filteredRemote: [RemoteVersion] {
         let q = remoteQuery.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
@@ -311,6 +319,53 @@ final class AppKitStore {
                 self.changed()
             }
         }
+    }
+
+    func loadExtras() {
+        if extraLoaded { return }
+        extraLoaded = true
+        rpc.call("frp_status") { [weak self] r in
+            DispatchQueue.main.async { if case .success(let any) = r { self?.frpStatus = try? decodeJSON(any, FrpStatus.self); self?.changed() } }
+        }
+        rpc.call("frp_config_get") { [weak self] r in
+            DispatchQueue.main.async { if case .success(let any) = r, let c = try? decodeJSON(any, FrpConfig.self) { self?.frpConfig = c; self?.changed() } }
+        }
+        rpc.call("tweaks_get") { [weak self] r in
+            DispatchQueue.main.async { if case .success(let any) = r { self?.tweaks = try? decodeJSON(any, TweakPrefs.self); self?.changed() } }
+        }
+        rpc.call("memory_recommend", ["versionId": selectedVersion]) { [weak self] r in
+            DispatchQueue.main.async { if case .success(let any) = r { self?.memRec = try? decodeJSON(any, MemRecommend.self); self?.changed() } }
+        }
+        rpc.call("community_share_text", ["versionId": selectedVersion]) { [weak self] r in
+            DispatchQueue.main.async { if case .success(let any) = r, let d = any as? [String: Any] { self?.shareText = d["text"] as? String ?? ""; self?.changed() } }
+        }
+        rpc.call("update_check", timeout: 60) { [weak self] r in
+            DispatchQueue.main.async { if case .success(let any) = r { self?.updateInfo = try? decodeJSON(any, UpdateInfo.self); self?.changed() } }
+        }
+        rpc.call("tasks_list") { [weak self] r in
+            DispatchQueue.main.async { if case .success(let any) = r, let l = try? decodeJSON(any, [TaskInfo].self) { self?.tasks = l; self?.changed() } }
+        }
+    }
+
+    func saveFrp() {
+        let c = frpConfig
+        rpc.call("frp_config_save", ["config": ["serverAddr": c.serverAddr, "serverPort": c.serverPort, "token": c.token, "remotePort": c.remotePort, "localPort": c.localPort, "protocol": c.`protocol`]]) { [weak self] _ in
+            DispatchQueue.main.async { self?.extraLoaded = false; self?.loadExtras() }
+        }
+    }
+
+    func frpStart() { rpc.call("frp_start") { [weak self] _ in DispatchQueue.main.async { self?.extraLoaded = false; self?.loadExtras() } } }
+    func frpStop() { rpc.call("frp_stop") { [weak self] _ in DispatchQueue.main.async { self?.extraLoaded = false; self?.loadExtras() } } }
+    func checkUpdate() { rpc.call("update_check", timeout: 60) { [weak self] r in DispatchQueue.main.async { if case .success(let any) = r { self?.updateInfo = try? decodeJSON(any, UpdateInfo.self); self?.changed() } } } }
+
+    func setTweak(_ key: String, _ value: Any) {
+        rpc.call("tweaks_set", ["patch": [key: value]]) { [weak self] r in
+            DispatchQueue.main.async { if case .success(let any) = r { self?.tweaks = try? decodeJSON(any, TweakPrefs.self); self?.changed() } }
+        }
+    }
+
+    func cancelTask(_ id: String) {
+        rpc.call("tasks_cancel", ["taskId": id]) { [weak self] _ in DispatchQueue.main.async { self?.extraLoaded = false; self?.loadExtras() } }
     }
 
     func loadDiagnostics() {

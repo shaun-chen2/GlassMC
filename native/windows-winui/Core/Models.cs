@@ -2,6 +2,67 @@ using System.Text.Json.Serialization;
 
 namespace GlassMC.Core;
 
+public sealed class FrpStatus
+{
+    public bool Running { get; set; }
+    public int? Pid { get; set; }
+    public bool BinaryInstalled { get; set; }
+    public bool ConfigExists { get; set; }
+    public bool LogExists { get; set; }
+    public string BinaryPath { get; set; } = "";
+}
+
+public sealed class FrpConfig
+{
+    public string ServerAddr { get; set; } = "";
+    public int ServerPort { get; set; } = 7000;
+    public string Token { get; set; } = "";
+    public int RemotePort { get; set; } = 25565;
+    public int LocalPort { get; set; } = 25565;
+    public string Protocol { get; set; } = "tcp";
+}
+
+public sealed class TweakPrefs
+{
+    public bool TouchMode { get; set; }
+    public bool VirtualKeys { get; set; }
+    public bool LowMemory { get; set; }
+    public bool SmartGc { get; set; }
+    public string PrelaunchScript { get; set; } = "";
+}
+
+public sealed class MemRecommend
+{
+    public int RecommendedGb { get; set; }
+    public string Reason { get; set; } = "";
+    public int ModCount { get; set; }
+    public int SystemGb { get; set; }
+}
+
+public sealed class UpdateInfo
+{
+    public string Current { get; set; } = "";
+    public string Latest { get; set; } = "";
+    public bool HasUpdate { get; set; }
+    public string AssetName { get; set; } = "";
+    public string AssetUrl { get; set; } = "";
+    public ulong Size { get; set; }
+    public string PageUrl { get; set; } = "";
+    public string Notes { get; set; } = "";
+}
+
+public sealed class TaskInfo
+{
+    public string TaskId { get; set; } = "";
+    public string Method { get; set; } = "";
+    public string Status { get; set; } = "";
+    public string Label { get; set; } = "";
+    public double Frac { get; set; }
+    public ulong Done { get; set; }
+    public ulong Total { get; set; }
+    public string Error { get; set; } = "";
+}
+
 public sealed class CrashExplain
 {
     public string Title { get; set; } = "";
