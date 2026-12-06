@@ -598,6 +598,35 @@ struct ThemeView: View {
         }
 
         GlassCard(app: app) {
+            VStack(alignment: .leading, spacing: 7) {
+                HStack {
+                    Text("主题市场").font(.system(size: 12.5, weight: .semibold)).foregroundStyle(app.textColor)
+                    Spacer()
+                    Button("加载") { app.loadMarket() }
+                        .buttonStyle(.borderless).font(.system(size: 10)).foregroundStyle(app.accent)
+                }
+                if app.marketThemes.isEmpty {
+                    Text("点击加载，从 glassmc.shuan.uk/themes 拉取。").font(.system(size: 10)).foregroundStyle(app.dimText)
+                } else {
+                    ForEach(app.marketThemes) { m in
+                        HStack(spacing: 6) {
+                            HStack(spacing: 3) {
+                                ForEach(m.swatches, id: \.self) { c in Circle().fill(Color(hex: c)).frame(width: 12, height: 12) }
+                            }
+                            VStack(alignment: .leading, spacing: 1) {
+                                Text(m.name).font(.system(size: 10.5)).foregroundStyle(app.textColor)
+                                Text("\(m.author) · \(m.description)").font(.system(size: 9)).foregroundStyle(app.dimText).lineLimit(1)
+                            }
+                            Spacer()
+                            Button("套用") { app.applyMarketTheme(m.id) }
+                                .buttonStyle(.borderless).font(.system(size: 10)).foregroundStyle(app.accent)
+                        }
+                    }
+                }
+            }
+        }
+
+        GlassCard(app: app) {
             VStack(alignment: .leading, spacing: 11) {
                 Text("颜色").font(.system(size: 12.5, weight: .semibold)).foregroundStyle(app.textColor)
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 160), spacing: 8)], spacing: 7) {

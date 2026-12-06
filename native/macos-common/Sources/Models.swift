@@ -81,6 +81,20 @@ struct ServerEntry: Decodable, Identifiable {
     var updatedAt: Int64 = 0
 }
 
+struct ThemeMarketItem: Decodable, Identifiable {
+    let id: String
+    var name: String = ""
+    var author: String = ""
+    var description: String = ""
+    var mode: String = "dark"
+    var swatches: [String] = []
+}
+
+struct ThemeMarketIndex: Decodable {
+    var version: Int = 1
+    var themes: [ThemeMarketItem] = []
+}
+
 struct TaskInfo: Decodable, Identifiable {
     var id: String { taskId }
     var taskId: String = ""

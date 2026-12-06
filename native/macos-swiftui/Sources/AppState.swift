@@ -104,6 +104,7 @@ final class AppState: ObservableObject {
     @Published var shareText = ""
     @Published var mcbbsText = ""
     @Published var tasks: [TaskInfo] = []
+    @Published var marketThemes: [ThemeMarketItem] = []
 
     private var rpc: RPCClient?
     private var timer: Timer?
@@ -336,6 +337,28 @@ final class AppState: ObservableObject {
             DispatchQueue.main.async {
                 if case .success(let any) = result, let d = any as? [String: Any], let p = d["path"] as? String {
                     self?.status = "日志已导出：\(p)"
+                }
+            }
+        }
+    }
+
+    func loadMarket() {
+        rpc?.call("theme_market_list", timeout: 30) { [weak self] result in
+            DispatchQueue.main.async {
+                guard let self = self else { return }
+                if case .success(let any) = result, let idx = try? decodeJSON(any, ThemeMarketIndex.self) {
+                    self.marketThemes = idx.themes
+                }
+            }
+        }
+    }
+
+    func applyMarketTheme(_ id: String) {
+        rpc?.call("theme_market_get", ["id": id], timeout: 30) { [weak self] result in
+            DispatchQueue.main.async {
+                guard let self = self else { return }
+                if case .success(let any) = result, let t = try? decodeJSON(any, Theme.self) {
+                    self.saveTheme(t)
                 }
             }
         }
