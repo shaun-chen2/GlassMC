@@ -71,6 +71,16 @@ typedef struct {
     gboolean online_loaded;
     gboolean diag_loaded;
     gboolean servers_loaded;
+    JsonObject *frp;
+    JsonObject *frp_cfg;
+    JsonObject *tweaks;
+    JsonObject *mem;
+    JsonObject *upd;
+    char *share;
+    JsonArray *tasks;
+    char *frp_addr;
+    char *frp_token;
+    gboolean extras_loaded;
 } App;
 
 static void rebuild(App *a);
@@ -81,6 +91,12 @@ static void build_packs(App *a);
 static void build_online(App *a);
 static void build_servers(App *a);
 static void build_diagnostics(App *a);
+static void build_frp(App *a);
+static void build_tune(App *a);
+static void build_community(App *a);
+static void build_update(App *a);
+static void build_tasks(App *a);
+static void build_about(App *a);
 static char *theme_json_string(App *a);
 static GtkWidget *card(GtkWidget *child);
 static GtkWidget *label(const char *text, int size, gboolean bold);
@@ -1428,6 +1444,140 @@ static void build_diagnostics(App *a) {
     gtk_box_append(GTK_BOX(a->page_host), box);
 }
 
+static void load_extras(App *a) {
+    if (a->extras_loaded) return;
+    a->extras_loaded = TRUE;
+    JsonObject *r;
+    if ((r = rpc_call(a, "frp_status", "{}"))) { if (a->frp) json_object_unref(a->frp); a->frp = r; }
+    if ((r = rpc_call(a, "frp_config_get", "{}"))) { if (a->frp_cfg) json_object_unref(a->frp_cfg); a->frp_cfg = r; }
+    if ((r = rpc_call(a, "tweaks_get", "{}"))) { if (a->tweaks) json_object_unref(a->tweaks); a->tweaks = r; }
+    char *mp = g_strdup_printf("{\"versionId\":\"%s\"}", a->selected ? a->selected : "");
+    if ((r = rpc_call(a, "memory_recommend", mp))) { if (a->mem) json_object_unref(a->mem); a->mem = r; }
+    if ((r = rpc_call(a, "community_share_text", mp))) {
+        g_free(a->share); a->share = g_strdup(jstr(r, "text")); json_object_unref(r);
+    }
+    if ((r = rpc_call(a, "update_check", "{}"))) { if (a->upd) json_object_unref(a->upd); a->upd = r; }
+    JsonNode *n = rpc_call_node(a, "tasks_list", "{}");
+    if (n) { if (JSON_NODE_HOLDS_ARRAY(n)) { if (a->tasks) json_array_unref(a->tasks); a->tasks = json_array_ref(json_node_get_array(n)); } json_node_unref(n); }
+    g_free(mp);
+}
+
+static gboolean load_extras_idle(gpointer data) {
+    App *a = data; load_extras(a); rebuild(a); return G_SOURCE_REMOVE;
+}
+
+static void on_frp_addr(GtkEditable *e, gpointer data) { App *a=data; g_free(a->frp_addr); a->frp_addr=g_strdup(gtk_editable_get_text(e)); }
+static void on_frp_token(GtkEditable *e, gpointer data) { App *a=data; g_free(a->frp_token); a->frp_token=g_strdup(gtk_editable_get_text(e)); }
+
+static void on_save_frp(GtkButton *b, gpointer data) {
+    (void)b; App *a=data;
+    const char *addr=a->frp_addr?a->frp_addr:"", *tok=a->frp_token?a->frp_token:"";
+    char *params=g_strdup_printf("{\"config\":{\"serverAddr\":\"%s\",\"serverPort\":7000,\"token\":\"%s\",\"remotePort\":25565,\"localPort\":25565,\"protocol\":\"tcp\"}}",addr,tok);
+    JsonObject *r=rpc_call(a,"frp_config_save",params); g_free(params);
+    if(r) json_object_unref(r);
+    a->extras_loaded=FALSE; rebuild(a);
+}
+
+static void on_frp_start(GtkButton *b, gpointer data) { (void)b; App *a=data; JsonObject*r=rpc_call(a,"frp_start","{}"); if(r)json_object_unref(r); a->extras_loaded=FALSE; rebuild(a); }
+static void on_frp_stop(GtkButton *b, gpointer data) { (void)b; App *a=data; JsonObject*r=rpc_call(a,"frp_stop","{}"); if(r)json_object_unref(r); a->extras_loaded=FALSE; rebuild(a); }
+
+static void build_frp(App *a) {
+    GtkWidget *box=gtk_box_new(GTK_ORIENTATION_VERTICAL,6);
+    GtkWidget *head=gtk_box_new(GTK_ORIENTATION_HORIZONTAL,8);
+    gtk_box_append(GTK_BOX(head),label("FRP 穿透",18,TRUE));
+    gtk_box_append(GTK_BOX(head),label(a->frp&&jbool(a->frp,"running")?"运行中":"未运行",10,FALSE));
+    gtk_box_append(GTK_BOX(box),card(head));
+    GtkWidget *addr=gtk_entry_new(); gtk_entry_set_placeholder_text(GTK_ENTRY(addr),"服务器地址");
+    if(a->frp_cfg) gtk_editable_set_text(GTK_EDITABLE(addr),jstr(a->frp_cfg,"serverAddr"));
+    g_signal_connect(addr,"changed",G_CALLBACK(on_frp_addr),a); gtk_box_append(GTK_BOX(box),addr);
+    GtkWidget *tok=gtk_entry_new(); gtk_entry_set_placeholder_text(GTK_ENTRY(tok),"Token");
+    if(a->frp_cfg) gtk_editable_set_text(GTK_EDITABLE(tok),jstr(a->frp_cfg,"token"));
+    g_signal_connect(tok,"changed",G_CALLBACK(on_frp_token),a); gtk_box_append(GTK_BOX(box),tok);
+    GtkWidget *row=gtk_box_new(GTK_ORIENTATION_HORIZONTAL,6);
+    GtkWidget *save=gtk_button_new_with_label("保存"); g_signal_connect(save,"clicked",G_CALLBACK(on_save_frp),a); gtk_box_append(GTK_BOX(row),save);
+    GtkWidget *start=gtk_button_new_with_label("启动"); g_signal_connect(start,"clicked",G_CALLBACK(on_frp_start),a); gtk_box_append(GTK_BOX(row),start);
+    GtkWidget *stop=gtk_button_new_with_label("停止"); g_signal_connect(stop,"clicked",G_CALLBACK(on_frp_stop),a); gtk_box_append(GTK_BOX(row),stop);
+    gtk_box_append(GTK_BOX(box),row);
+    if(!a->extras_loaded) g_idle_add(load_extras_idle,a);
+    gtk_box_append(GTK_BOX(a->page_host),box);
+}
+
+static void on_tweak(GtkCheckButton *b, gpointer data) {
+    App *a=data; const char *key=g_object_get_data(G_OBJECT(b),"key");
+    char *params=g_strdup_printf("{\"patch\":{\"%s\":%s}}",key,gtk_check_button_get_active(b)?"true":"false");
+    JsonObject *r=rpc_call(a,"tweaks_set",params); g_free(params);
+    if(r){if(a->tweaks)json_object_unref(a->tweaks);a->tweaks=r;}
+    rebuild(a);
+}
+
+static void build_tune(App *a) {
+    GtkWidget *box=gtk_box_new(GTK_ORIENTATION_VERTICAL,6);
+    gtk_box_append(GTK_BOX(box),label("调优",18,TRUE));
+    if(a->mem){char*t=g_strdup_printf("推荐内存 %d GB · %s",jint(a->mem,"recommendedGb"),jstr(a->mem,"reason"));gtk_box_append(GTK_BOX(box),label(t,10,FALSE));g_free(t);}
+    const char *keys[]={"lowMemory","smartGc","touchMode"}; const char *names[]={"低内存模式","智能 GC","触控模式"};
+    for(int i=0;i<3;i++){
+        GtkWidget *c=gtk_check_button_new_with_label(names[i]);
+        gtk_check_button_set_active(GTK_CHECK_BUTTON(c),a->tweaks&&jbool(a->tweaks,keys[i]));
+        g_object_set_data_full(G_OBJECT(c),"key",g_strdup(keys[i]),g_free);
+        g_signal_connect(c,"toggled",G_CALLBACK(on_tweak),a); gtk_box_append(GTK_BOX(box),c);
+    }
+    if(!a->extras_loaded) g_idle_add(load_extras_idle,a);
+    gtk_box_append(GTK_BOX(a->page_host),box);
+}
+
+static void on_copy_share(GtkButton *b, gpointer data) { (void)b; App*a=data; GtkClipboard*c=gtk_clipboard_get(GDK_SELECTION_CLIPBOARD); gtk_clipboard_set_text(c,a->share?a->share:""); }
+
+static void build_community(App *a) {
+    GtkWidget *box=gtk_box_new(GTK_ORIENTATION_VERTICAL,6);
+    GtkWidget *head=gtk_box_new(GTK_ORIENTATION_HORIZONTAL,8);
+    gtk_box_append(GTK_BOX(head),label("社区分享",18,TRUE));
+    GtkWidget *cp=gtk_button_new_with_label("复制分享文案"); g_signal_connect(cp,"clicked",G_CALLBACK(on_copy_share),a); gtk_box_append(GTK_BOX(head),cp);
+    gtk_box_append(GTK_BOX(box),head);
+    GtkWidget *tv=gtk_text_view_new(); gtk_text_buffer_set_text(gtk_text_view_get_buffer(GTK_TEXT_VIEW(tv)),a->share?a->share:"选择版本后生成分享文案。",-1);
+    gtk_text_view_set_editable(GTK_TEXT_VIEW(tv),FALSE); gtk_widget_set_size_request(tv,-1,220);
+    gtk_box_append(GTK_BOX(box),tv);
+    if(!a->extras_loaded) g_idle_add(load_extras_idle,a);
+    gtk_box_append(GTK_BOX(a->page_host),box);
+}
+
+static void on_check_update(GtkButton *b, gpointer data) { (void)b; App*a=data; JsonObject*r=rpc_call(a,"update_check","{}"); if(r){if(a->upd)json_object_unref(a->upd);a->upd=r;} rebuild(a); }
+static void build_update(App *a) {
+    GtkWidget *box=gtk_box_new(GTK_ORIENTATION_VERTICAL,6);
+    GtkWidget *head=gtk_box_new(GTK_ORIENTATION_HORIZONTAL,8);
+    gtk_box_append(GTK_BOX(head),label("更新",18,TRUE));
+    GtkWidget *ck=gtk_button_new_with_label("检查更新"); g_signal_connect(ck,"clicked",G_CALLBACK(on_check_update),a); gtk_box_append(GTK_BOX(head),ck);
+    gtk_box_append(GTK_BOX(box),head);
+    if(a->upd){char*t=g_strdup_printf("当前 %s → 最新 %s",jstr(a->upd,"current"),jstr(a->upd,"latest"));gtk_box_append(GTK_BOX(box),label(t,10,FALSE));g_free(t);gtk_box_append(GTK_BOX(box),label(jbool(a->upd,"hasUpdate")?"发现新版本":"已是最新版本",10,FALSE));}
+    else gtk_box_append(GTK_BOX(box),label("尚未检查。",10,FALSE));
+    if(!a->extras_loaded) g_idle_add(load_extras_idle,a);
+    gtk_box_append(GTK_BOX(a->page_host),box);
+}
+
+static void on_cancel_task(GtkButton *b, gpointer data) { App*a=data; const char*id=g_object_get_data(G_OBJECT(b),"tid"); if(!id)return; char*p=g_strdup_printf("{\"taskId\":\"%s\"}",id); JsonObject*r=rpc_call(a,"tasks_cancel",p);g_free(p);if(r)json_object_unref(r);a->extras_loaded=FALSE;rebuild(a); }
+static void build_tasks(App *a) {
+    GtkWidget *box=gtk_box_new(GTK_ORIENTATION_VERTICAL,4);
+    gtk_box_append(GTK_BOX(box),label("任务",18,TRUE));
+    if(!a->tasks||json_array_get_length(a->tasks)==0) gtk_box_append(GTK_BOX(box),label("没有任务记录。",10,FALSE));
+    else for(guint i=0;i<json_array_get_length(a->tasks);i++){
+        JsonObject*t=json_array_get_object_element(a->tasks,i); GtkWidget*row=gtk_box_new(GTK_ORIENTATION_HORIZONTAL,6);
+        char*txt=g_strdup_printf("%s · %s",jstr(t,"label")[0]?jstr(t,"label"):jstr(t,"method"),jstr(t,"status"));
+        gtk_box_append(GTK_BOX(row),label(txt,10,FALSE));g_free(txt);
+        if(g_strcmp0(jstr(t,"status"),"running")==0){GtkWidget*c=gtk_button_new_with_label("取消");g_object_set_data_full(G_OBJECT(c),"tid",g_strdup(jstr(t,"taskId")),g_free);g_signal_connect(c,"clicked",G_CALLBACK(on_cancel_task),a);gtk_box_append(GTK_BOX(row),c);}
+        gtk_box_append(GTK_BOX(box),row);
+    }
+    if(!a->extras_loaded) g_idle_add(load_extras_idle,a);
+    gtk_box_append(GTK_BOX(a->page_host),box);
+}
+
+static void build_about(App *a) {
+    (void)a; GtkWidget *box=gtk_box_new(GTK_ORIENTATION_VERTICAL,4);
+    gtk_box_append(GTK_BOX(box),label("GlassMC",22,TRUE));
+    gtk_box_append(GTK_BOX(box),label("版本 1.5.0",10,FALSE));
+    gtk_box_append(GTK_BOX(box),label("macOS 原生液态玻璃 Minecraft 启动器",10,FALSE));
+    gtk_box_append(GTK_BOX(box),label("共享 Rust 核心 · SwiftUI / AppKit / WinUI 3 / GTK4",9,FALSE));
+    gtk_box_append(GTK_BOX(a->page_host),box);
+}
+
 static void build_versions(App *a) {
     JsonArray *arr = a->boot ? json_object_get_array_member(a->boot, "installed") : NULL;
     if (!arr || json_array_get_length(arr) == 0) {
@@ -1686,6 +1836,12 @@ static void rebuild(App *a) {
     else if (g_strcmp0(page, "online") == 0) build_online(a);
     else if (g_strcmp0(page, "servers") == 0) build_servers(a);
     else if (g_strcmp0(page, "diagnostics") == 0) build_diagnostics(a);
+    else if (g_strcmp0(page, "frp") == 0) build_frp(a);
+    else if (g_strcmp0(page, "tune") == 0) build_tune(a);
+    else if (g_strcmp0(page, "community") == 0) build_community(a);
+    else if (g_strcmp0(page, "update") == 0) build_update(a);
+    else if (g_strcmp0(page, "tasks") == 0) build_tasks(a);
+    else if (g_strcmp0(page, "about") == 0) build_about(a);
     else if (g_strcmp0(page, "accounts") == 0) build_accounts(a);
     else if (g_strcmp0(page, "settings") == 0) build_settings(a);
     else if (g_strcmp0(page, "theme") == 0) build_theme(a);
@@ -1800,8 +1956,8 @@ static void build_sidebar(App *a, GtkWidget *root) {
     gtk_widget_set_margin_top(brand, 14);
     gtk_widget_set_margin_start(brand, 12);
     gtk_box_append(GTK_BOX(side), brand);
-    const char *items[][2] = {{"首页", "home"}, {"版本", "versions"}, {"安装", "install"}, {"模组", "mods"}, {"存档", "saves"}, {"整合包", "packs"}, {"联机", "online"}, {"服务器", "servers"}, {"诊断", "diagnostics"}, {"账号", "accounts"}, {"设置", "settings"}, {"外观", "theme"}};
-    for (int i = 0; i < 12; i++) {
+    const char *items[][2] = {{"首页", "home"}, {"版本", "versions"}, {"安装", "install"}, {"模组", "mods"}, {"存档", "saves"}, {"整合包", "packs"}, {"联机", "online"}, {"服务器", "servers"}, {"诊断", "diagnostics"}, {"穿透", "frp"}, {"调优", "tune"}, {"社区", "community"}, {"更新", "update"}, {"任务", "tasks"}, {"关于", "about"}, {"账号", "accounts"}, {"设置", "settings"}, {"外观", "theme"}};
+    for (int i = 0; i < 18; i++) {
         GtkWidget *b = gtk_button_new_with_label(items[i][0]);
         gtk_widget_set_halign(b, GTK_ALIGN_FILL);
         gtk_widget_add_css_class(b, "nav");

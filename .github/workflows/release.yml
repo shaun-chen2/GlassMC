@@ -81,8 +81,11 @@ jobs:
         working-directory: src-tauri
         run: cargo build --release --locked
 
-      - name: 编译并打包
+      - name: 编译并打包（deb / tar.gz）
         run: bash Scripts/make-linux-package.sh
+
+      - name: 编译 AppImage
+        run: bash Scripts/make-appimage.sh
 
       - name: 校验
         run: |
@@ -98,6 +101,7 @@ jobs:
           path: |
             build/linux/*.deb
             build/linux/*.tar.gz
+            build/linux/*.AppImage
           if-no-files-found: error
           retention-days: 7
 
