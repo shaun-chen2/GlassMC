@@ -68,6 +68,35 @@ struct Bootstrap: Decodable {
     var translocated: Bool = false
 }
 
+struct CrashExplain: Decodable {
+    var title: String = ""
+    var reason: String = ""
+    var suggestions: [String] = []
+    var excerpt: String = ""
+    var source: String = ""
+    var at: Int64 = 0
+    var code: String = ""
+}
+
+struct CleanupItem: Decodable, Identifiable {
+    let id: String
+    var path: String = ""
+    var size: UInt64 = 0
+    var kind: String = ""
+    var description: String = ""
+}
+
+struct TcSnapshot: Decodable {
+    var ready: Bool = false
+    var preparing: Bool = false
+    var prepareText: String = ""
+    var error: String? = nil
+    var port: Int? = nil
+    var version: String = ""
+    var easytier: String = ""
+    var binaryInstalled: Bool = false
+}
+
 struct PackIndex: Decodable {
     var formatVersion: Int = 1
     var game: String = "minecraft"

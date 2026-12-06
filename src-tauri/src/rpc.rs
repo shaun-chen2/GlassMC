@@ -14,8 +14,8 @@ use serde_json::{json, Value};
 use crate::core;
 use crate::core::events::RpcSink;
 use crate::{
-    account, commands, config, game, install, java, javadl, launch, loader, manifest, modpack,
-    modrinth, mods_advanced, paths, saves, theme,
+    account, commands, config, diagnostics, game, install, java, javadl, launch, loader, manifest,
+    modpack, modrinth, mods_advanced, paths, saves, servers, terracotta, theme,
 };
 
 fn snapshot() -> Value {
@@ -139,6 +139,19 @@ fn method_list() -> Value {
         "modpack_list",
         "modpack_export",
         "modpack_import_start",
+        "diagnostics_crash",
+        "diagnostics_cleanup_scan",
+        "diagnostics_logs_export",
+        "tc_snapshot",
+        "tc_refresh",
+        "tc_create_room",
+        "tc_join_room",
+        "tc_leave",
+        "servers_list",
+        "servers_add",
+        "servers_remove",
+        "servers_pin",
+        "servers_ping_all",
         "modrinth_search",
         "modrinth_versions",
         "modrinth_install_start",
@@ -498,6 +511,63 @@ fn dispatch(method: &str, params: &Value) -> Result<Value, (i64, String)> {
             Ok(json!({"path": out}))
         }
         "modpack_import_start" => start_modpack_import(params),
+        "diagnostics_crash" => serde_json::to_value(diagnostics::crash_explain(s("versionId")))
+            .map_err(|e| bad(e.to_string())),
+        "diagnostics_cleanup_scan" => {
+            serde_json::to_value(diagnostics::cleanup_scan(s("versionId")))
+                .map_err(|e| bad(e.to_string()))
+        }
+        "diagnostics_logs_export" => {
+            Ok(json!({"path": diagnostics::logs_export(s("versionId")).map_err(bad)?}))
+        }
+        "tc_snapshot" => {
+            serde_json::to_value(terracotta::snapshot()).map_err(|e| bad(e.to_string()))
+        }
+        "tc_refresh" => core::boot::runtime()
+            .block_on(terracotta::refresh())
+            .map_err(bad),
+        "tc_create_room" => {
+            let player = s("player");
+            core::boot::runtime()
+                .block_on(terracotta::create_room(&player))
+                .map_err(bad)
+        }
+        "tc_join_room" => {
+            let room = s("room");
+            let player = s("player");
+            core::boot::runtime()
+                .block_on(terracotta::join_room(&room, &player))
+                .map_err(bad)
+        }
+        "tc_leave" => core::boot::runtime()
+            .block_on(terracotta::leave())
+            .map_err(bad),
+        "servers_list" => {
+            serde_json::to_value(servers::servers_list()).map_err(|e| bad(e.to_string()))
+        }
+        "servers_add" => serde_json::to_value(servers::servers_add(
+            s("name"),
+            s("address"),
+            params.get("port").and_then(Value::as_u64).unwrap_or(25565) as u16,
+        ))
+        .map_err(|e| bad(e.to_string())),
+        "servers_remove" => {
+            serde_json::to_value(servers::servers_remove(s("id"))).map_err(|e| bad(e.to_string()))
+        }
+        "servers_pin" => serde_json::to_value(servers::servers_pin(
+            s("id"),
+            params
+                .get("pinned")
+                .and_then(Value::as_bool)
+                .unwrap_or(false),
+        ))
+        .map_err(|e| bad(e.to_string())),
+        "servers_ping_all" => core::boot::runtime()
+            .block_on(servers::servers_ping_all())
+            .into_iter()
+            .map(|v| serde_json::to_value(v).map_err(|e| bad(e.to_string())))
+            .collect::<Result<Vec<_>, _>>()
+            .map(Value::Array),
         "modrinth_search" => {
             let query = s("query");
             let game = params

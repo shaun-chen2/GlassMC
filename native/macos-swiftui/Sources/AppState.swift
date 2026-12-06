@@ -3,7 +3,7 @@ import SwiftUI
 import Combine
 
 enum NavPage: String, CaseIterable {
-    case home, versions, install, mods, saves, packs, accounts, settings, theme
+    case home, versions, install, mods, saves, packs, online, diagnostics, accounts, settings, theme
     var title: String {
         switch self {
         case .home: return "首页"
@@ -12,6 +12,8 @@ enum NavPage: String, CaseIterable {
         case .mods: return "模组"
         case .saves: return "存档"
         case .packs: return "整合包"
+        case .online: return "联机"
+        case .diagnostics: return "诊断"
         case .accounts: return "账号"
         case .settings: return "设置"
         case .theme: return "外观"
@@ -25,6 +27,8 @@ enum NavPage: String, CaseIterable {
         case .mods: return "puzzlepiece.extension"
         case .saves: return "archivebox"
         case .packs: return "shippingbox"
+        case .online: return "network"
+        case .diagnostics: return "stethoscope"
         case .accounts: return "person.crop.circle"
         case .settings: return "gearshape"
         case .theme: return "paintpalette"
@@ -69,6 +73,11 @@ final class AppState: ObservableObject {
     @Published var packPath = ""
     @Published var packInfo: PackIndex?
     @Published var packs: [PackRecord] = []
+    @Published var crash: CrashExplain?
+    @Published var cleanup: [CleanupItem] = []
+    @Published var tc: TcSnapshot?
+    @Published var tcBusy = false
+    @Published var tcRoom = ""
 
     private var rpc: RPCClient?
     private var timer: Timer?
@@ -276,6 +285,72 @@ final class AppState: ObservableObject {
                     self.installTask = tid
                 }
             }
+        }
+    }
+
+    func loadDiagnostics() {
+        rpc?.call("diagnostics_crash", ["versionId": selectedVersion]) { [weak self] result in
+            DispatchQueue.main.async {
+                guard let self = self else { return }
+                if case .success(let any) = result { self.crash = try? decodeJSON(any, CrashExplain.self) }
+            }
+        }
+        rpc?.call("diagnostics_cleanup_scan", ["versionId": selectedVersion]) { [weak self] result in
+            DispatchQueue.main.async {
+                guard let self = self else { return }
+                if case .success(let any) = result, let list = try? decodeJSON(any, [CleanupItem].self) {
+                    self.cleanup = list
+                }
+            }
+        }
+    }
+
+    func exportLogs() {
+        rpc?.call("diagnostics_logs_export", ["versionId": selectedVersion], timeout: 120) { [weak self] result in
+            DispatchQueue.main.async {
+                if case .success(let any) = result, let d = any as? [String: Any], let p = d["path"] as? String {
+                    self?.status = "日志已导出：\(p)"
+                }
+            }
+        }
+    }
+
+    func loadOnline() {
+        rpc?.call("tc_snapshot") { [weak self] result in
+            DispatchQueue.main.async {
+                guard let self = self else { return }
+                if case .success(let any) = result { self.tc = try? decodeJSON(any, TcSnapshot.self) }
+            }
+        }
+    }
+
+    func tcRefresh() {
+        tcBusy = true
+        rpc?.call("tc_refresh", timeout: 300) { [weak self] _ in
+            DispatchQueue.main.async { self?.tcBusy = false; self?.loadOnline() }
+        }
+    }
+
+    func tcCreateRoom() {
+        let player = boot?.activeAccount?.username ?? "Player"
+        tcBusy = true
+        rpc?.call("tc_create_room", ["player": player], timeout: 60) { [weak self] _ in
+            DispatchQueue.main.async { self?.tcBusy = false; self?.loadOnline() }
+        }
+    }
+
+    func tcJoinRoom(_ room: String) {
+        let player = boot?.activeAccount?.username ?? "Player"
+        tcBusy = true
+        rpc?.call("tc_join_room", ["room": room, "player": player], timeout: 60) { [weak self] _ in
+            DispatchQueue.main.async { self?.tcBusy = false; self?.loadOnline() }
+        }
+    }
+
+    func tcLeave() {
+        tcBusy = true
+        rpc?.call("tc_leave", timeout: 30) { [weak self] _ in
+            DispatchQueue.main.async { self?.tcBusy = false; self?.loadOnline() }
         }
     }
 

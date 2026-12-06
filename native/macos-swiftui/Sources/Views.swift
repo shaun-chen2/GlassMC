@@ -165,6 +165,8 @@ struct RootView: View {
                     case .mods: ModsView(app: app)
                     case .saves: SavesView(app: app)
                     case .packs: PacksView(app: app)
+                    case .online: OnlineView(app: app)
+                    case .diagnostics: DiagnosticsView(app: app)
                     case .accounts: AccountsView(app: app)
                     case .settings: SettingsView(app: app)
                     case .theme: ThemeView(app: app)
@@ -1041,5 +1043,115 @@ struct PacksView: View {
             }
         }
         .onAppear { app.loadPacks() }
+    }
+}
+
+
+// MARK: - 联机
+
+struct OnlineView: View {
+    @ObservedObject var app: AppState
+
+    var body: some View {
+        GlassCard(app: app) {
+            HStack {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("联机").font(.system(size: 18, weight: .bold, design: .rounded)).foregroundStyle(app.textColor)
+                    Text(app.tc?.ready == true ? "房间服务已就绪" : (app.tc?.preparing == true ? "正在准备…" : "未启动"))
+                        .font(.system(size: 10.5)).foregroundStyle(app.dimText)
+                }
+                Spacer()
+                Button("刷新") { app.loadOnline() }
+                    .buttonStyle(.borderless).font(.system(size: 11)).foregroundStyle(app.accent)
+            }
+        }
+
+        GlassCard(app: app) {
+            VStack(alignment: .leading, spacing: 6) {
+                if let tc = app.tc {
+                    Text("Terracotta \(tc.version)").font(.system(size: 11.5)).foregroundStyle(app.textColor)
+                    if let p = tc.port { Text("本地端口 \(p)").font(.system(size: 10)).foregroundStyle(app.dimText) }
+                    if let e = tc.error, !e.isEmpty { Text(e).font(.system(size: 10)).foregroundStyle(.red) }
+                    if tc.preparing { Text(tc.prepareText).font(.system(size: 10)).foregroundStyle(app.dimText) }
+                }
+                HStack(spacing: 6) {
+                    Button(app.tcBusy ? "处理中…" : "启动/刷新隧道") { app.tcRefresh() }
+                        .buttonStyle(.borderless).font(.system(size: 10.5)).foregroundStyle(app.accent)
+                        .disabled(app.tcBusy)
+                    Button("创建房间") { app.tcCreateRoom() }
+                        .buttonStyle(.borderless).font(.system(size: 10.5)).foregroundStyle(app.accent)
+                        .disabled(app.tcBusy || app.tc?.ready != true)
+                    Button("退出") { app.tcLeave() }
+                        .buttonStyle(.borderless).font(.system(size: 10.5)).foregroundStyle(.red)
+                        .disabled(app.tcBusy)
+                }
+                HStack(spacing: 6) {
+                    TextField("房间码", text: Binding(get: { app.tcRoom }, set: { app.tcRoom = $0 }))
+                        .textFieldStyle(.plain).font(.system(size: 10.5, design: .monospaced))
+                        .foregroundStyle(app.textColor).frame(width: 160)
+                    Button("加入房间") { app.tcJoinRoom(app.tcRoom) }
+                        .buttonStyle(.borderless).font(.system(size: 10.5)).foregroundStyle(app.accent)
+                        .disabled(app.tcBusy || app.tc?.ready != true || app.tcRoom.isEmpty)
+                }
+            }
+        }
+        .onAppear { app.loadOnline() }
+    }
+}
+
+// MARK: - 诊断
+
+struct DiagnosticsView: View {
+    @ObservedObject var app: AppState
+
+    var body: some View {
+        GlassCard(app: app) {
+            HStack {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("诊断").font(.system(size: 18, weight: .bold, design: .rounded)).foregroundStyle(app.textColor)
+                    Text(app.selectedVersion.isEmpty ? "先选择版本" : app.selectedVersion)
+                        .font(.system(size: 10.5)).foregroundStyle(app.dimText)
+                }
+                Spacer()
+                Button("重新扫描") { app.loadDiagnostics() }
+                    .buttonStyle(.borderless).font(.system(size: 11)).foregroundStyle(app.accent)
+                Button("导出日志") { app.exportLogs() }
+                    .buttonStyle(.borderless).font(.system(size: 11)).foregroundStyle(app.accent)
+            }
+        }
+
+        if let c = app.crash, !c.title.isEmpty {
+            GlassCard(app: app) {
+                VStack(alignment: .leading, spacing: 5) {
+                    Text(c.title).font(.system(size: 12.5, weight: .semibold)).foregroundStyle(app.textColor)
+                    Text(c.reason).font(.system(size: 10.5)).foregroundStyle(app.dimText)
+                    ForEach(c.suggestions, id: \.self) { s in
+                        Text("· \(s)").font(.system(size: 10)).foregroundStyle(app.dimText)
+                    }
+                    if !c.excerpt.isEmpty {
+                        Text(c.excerpt).font(.system(size: 9, design: .monospaced)).foregroundStyle(app.dimText)
+                            .lineLimit(6)
+                    }
+                }
+            }
+        }
+
+        GlassCard(app: app) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text("可清理项").font(.system(size: 12.5, weight: .semibold)).foregroundStyle(app.textColor)
+                if app.cleanup.isEmpty {
+                    Text("没有可清理项。").font(.system(size: 10.5)).foregroundStyle(app.dimText)
+                } else {
+                    ForEach(app.cleanup) { item in
+                        HStack {
+                            Text(item.description).font(.system(size: 10.5)).foregroundStyle(app.textColor)
+                            Spacer()
+                            Text("\(item.size / 1024 / 1024) MB").font(.system(size: 9.5, design: .monospaced)).foregroundStyle(app.dimText)
+                        }
+                    }
+                }
+            }
+        }
+        .onAppear { app.loadDiagnostics() }
     }
 }
