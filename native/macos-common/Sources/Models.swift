@@ -68,6 +68,19 @@ struct Bootstrap: Decodable {
     var translocated: Bool = false
 }
 
+struct ServerEntry: Decodable, Identifiable {
+    let id: String
+    var name: String = ""
+    var address: String = ""
+    var port: Int = 25565
+    var pinned: Bool = false
+    var icon: String? = nil
+    var lastPingMs: Int? = nil
+    var playersOnline: Int? = nil
+    var motd: String? = nil
+    var updatedAt: Int64 = 0
+}
+
 struct CrashExplain: Decodable {
     var title: String = ""
     var reason: String = ""

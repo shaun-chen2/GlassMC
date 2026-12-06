@@ -3,7 +3,7 @@ import SwiftUI
 import Combine
 
 enum NavPage: String, CaseIterable {
-    case home, versions, install, mods, saves, packs, online, diagnostics, accounts, settings, theme
+    case home, versions, install, mods, saves, packs, online, servers, diagnostics, accounts, settings, theme
     var title: String {
         switch self {
         case .home: return "首页"
@@ -13,6 +13,7 @@ enum NavPage: String, CaseIterable {
         case .saves: return "存档"
         case .packs: return "整合包"
         case .online: return "联机"
+        case .servers: return "服务器"
         case .diagnostics: return "诊断"
         case .accounts: return "账号"
         case .settings: return "设置"
@@ -28,6 +29,7 @@ enum NavPage: String, CaseIterable {
         case .saves: return "archivebox"
         case .packs: return "shippingbox"
         case .online: return "network"
+        case .servers: return "server.rack"
         case .diagnostics: return "stethoscope"
         case .accounts: return "person.crop.circle"
         case .settings: return "gearshape"
@@ -78,6 +80,10 @@ final class AppState: ObservableObject {
     @Published var tc: TcSnapshot?
     @Published var tcBusy = false
     @Published var tcRoom = ""
+    @Published var servers: [ServerEntry] = []
+    @Published var serverName = ""
+    @Published var serverAddress = ""
+    @Published var serverPort = "25565"
 
     private var rpc: RPCClient?
     private var timer: Timer?
@@ -310,6 +316,53 @@ final class AppState: ObservableObject {
             DispatchQueue.main.async {
                 if case .success(let any) = result, let d = any as? [String: Any], let p = d["path"] as? String {
                     self?.status = "日志已导出：\(p)"
+                }
+            }
+        }
+    }
+
+    func loadServers() {
+        rpc?.call("servers_list") { [weak self] result in
+            DispatchQueue.main.async {
+                guard let self = self else { return }
+                if case .success(let any) = result, let list = try? decodeJSON(any, [ServerEntry].self) {
+                    self.servers = list
+                }
+            }
+        }
+    }
+
+    func addServer() {
+        guard !serverAddress.isEmpty else { return }
+        rpc?.call("servers_add", ["name": serverName, "address": serverAddress, "port": Int(serverPort) ?? 25565]) { [weak self] result in
+            DispatchQueue.main.async {
+                guard let self = self else { return }
+                if case .success(let any) = result, let list = try? decodeJSON(any, [ServerEntry].self) {
+                    self.servers = list
+                    self.serverName = ""
+                    self.serverAddress = ""
+                }
+            }
+        }
+    }
+
+    func removeServer(_ id: String) {
+        rpc?.call("servers_remove", ["id": id]) { [weak self] result in
+            DispatchQueue.main.async {
+                guard let self = self else { return }
+                if case .success(let any) = result, let list = try? decodeJSON(any, [ServerEntry].self) {
+                    self.servers = list
+                }
+            }
+        }
+    }
+
+    func pingServers() {
+        rpc?.call("servers_ping_all", timeout: 60) { [weak self] result in
+            DispatchQueue.main.async {
+                guard let self = self else { return }
+                if case .success(let any) = result, let list = try? decodeJSON(any, [ServerEntry].self) {
+                    self.servers = list
                 }
             }
         }

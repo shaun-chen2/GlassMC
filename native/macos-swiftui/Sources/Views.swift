@@ -166,6 +166,7 @@ struct RootView: View {
                     case .saves: SavesView(app: app)
                     case .packs: PacksView(app: app)
                     case .online: OnlineView(app: app)
+                    case .servers: ServersView(app: app)
                     case .diagnostics: DiagnosticsView(app: app)
                     case .accounts: AccountsView(app: app)
                     case .settings: SettingsView(app: app)
@@ -1153,5 +1154,58 @@ struct DiagnosticsView: View {
             }
         }
         .onAppear { app.loadDiagnostics() }
+    }
+}
+
+
+// MARK: - 服务器
+
+struct ServersView: View {
+    @ObservedObject var app: AppState
+
+    var body: some View {
+        GlassCard(app: app) {
+            VStack(alignment: .leading, spacing: 6) {
+                HStack {
+                    Text("服务器").font(.system(size: 18, weight: .bold, design: .rounded)).foregroundStyle(app.textColor)
+                    Spacer()
+                    Button("全部 Ping") { app.pingServers() }
+                        .buttonStyle(.borderless).font(.system(size: 10.5)).foregroundStyle(app.accent)
+                }
+                HStack(spacing: 6) {
+                    TextField("名称", text: Binding(get: { app.serverName }, set: { app.serverName = $0 }))
+                        .textFieldStyle(.plain).font(.system(size: 10.5)).foregroundStyle(app.textColor).frame(width: 110)
+                    TextField("地址", text: Binding(get: { app.serverAddress }, set: { app.serverAddress = $0 }))
+                        .textFieldStyle(.plain).font(.system(size: 10.5)).foregroundStyle(app.textColor).frame(width: 180)
+                    TextField("端口", text: Binding(get: { app.serverPort }, set: { app.serverPort = $0 }))
+                        .textFieldStyle(.plain).font(.system(size: 10.5)).foregroundStyle(app.dimText).frame(width: 60)
+                    Button("添加") { app.addServer() }
+                        .buttonStyle(.borderless).font(.system(size: 10.5)).foregroundStyle(app.accent)
+                }
+            }
+        }
+
+        GlassCard(app: app) {
+            VStack(alignment: .leading, spacing: 5) {
+                if app.servers.isEmpty {
+                    Text("还没有收藏服务器。").font(.system(size: 11)).foregroundStyle(app.dimText)
+                } else {
+                    ForEach(app.servers) { s in
+                        HStack(spacing: 8) {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(s.name.isEmpty ? s.address : s.name).font(.system(size: 11.5)).foregroundStyle(app.textColor)
+                                Text("\(s.address):\(s.port) \(s.lastPingMs.map { "· \($0) ms" } ?? "") \(s.playersOnline.map { "· \($0) 人" } ?? "")")
+                                    .font(.system(size: 9.5, design: .monospaced)).foregroundStyle(app.dimText)
+                            }
+                            Spacer()
+                            Button("删除") { app.removeServer(s.id) }
+                                .buttonStyle(.borderless).font(.system(size: 10)).foregroundStyle(.red)
+                        }
+                        Divider().opacity(0.35)
+                    }
+                }
+            }
+        }
+        .onAppear { app.loadServers() }
     }
 }
