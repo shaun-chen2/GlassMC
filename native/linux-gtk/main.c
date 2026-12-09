@@ -1525,7 +1525,7 @@ static void build_tune(App *a) {
     gtk_box_append(GTK_BOX(a->page_host),box);
 }
 
-static void on_copy_share(GtkButton *b, gpointer data) { (void)b; App*a=data; GtkClipboard*c=gtk_clipboard_get(GDK_SELECTION_CLIPBOARD); gtk_clipboard_set_text(c,a->share?a->share:""); }
+static void on_copy_share(GtkButton *b, gpointer data) { (void)b; App*a=data; GdkClipboard*c=gdk_display_get_clipboard(gdk_display_get_default()); gdk_clipboard_set_text(c,a->share?a->share:""); }
 
 static void build_community(App *a) {
     GtkWidget *box=gtk_box_new(GTK_ORIENTATION_VERTICAL,6);
